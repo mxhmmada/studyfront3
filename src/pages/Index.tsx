@@ -244,13 +244,7 @@ const Index = () => {
             page={page}
             pages={pages}
             onUpdatePage={handleUpdatePage}
-            onAddPage={(parentId) => {
-              if (parentId) {
-                handleAddSubpage(parentId);
-                return pages[pages.length - 1];
-              }
-              return addPage();
-            }}
+            onAddPage={(parentId) => addPage(parentId)}
             onNavigateToPage={handleSelectPage}
           />
         );
@@ -269,13 +263,7 @@ const Index = () => {
           page={selectedPage}
           pages={pages}
           onUpdatePage={handleUpdatePage}
-          onAddPage={(parentId) => {
-            if (parentId) {
-              handleAddSubpage(parentId);
-              return pages[pages.length - 1];
-            }
-            return addPage();
-          }}
+          onAddPage={(parentId) => addPage(parentId)}
           onNavigateToPage={handleSelectPage}
         />
       );

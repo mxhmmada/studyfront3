@@ -1,35 +1,29 @@
 import { useState, useRef, useEffect } from 'react';
-import { Image, Upload, Trash2, Crop, Move } from 'lucide-react';
+import { Image, Upload, Trash2, Crop, Move, Loader2 } from 'lucide-react';
 import { Block } from '@/types/models';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { uploadPageImage, useImageSrc, validateImageFile } from '@/utils/imageStorage';
 
-const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
-const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml'];
 const MAX_IMAGE_DIMENSION = 4096;
 
-function validateImageFile(file: File): string | null {
-  if (file.size > MAX_IMAGE_SIZE_BYTES) {
-    return `Image is too large (${(file.size / 1024 / 1024).toFixed(1)}MB). Maximum size is 5MB.`;
-  }
-  if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-    return `Unsupported image type "${file.type}". Allowed: JPEG, PNG, GIF, WebP, SVG.`;
-  }
-  return null;
-}
-
-function validateImageDimensions(dataUrl: string): Promise<string | null> {
+function validateImageDimensions(file: File): Promise<string | null> {
   return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
     const img = new window.Image();
     img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
       if (img.width > MAX_IMAGE_DIMENSION || img.height > MAX_IMAGE_DIMENSION) {
         resolve(`Image dimensions (${img.width}x${img.height}) exceed maximum of ${MAX_IMAGE_DIMENSION}px.`);
       } else {
         resolve(null);
       }
     };
-    img.onerror = () => resolve('Failed to load image for validation.');
-    img.src = dataUrl;
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve('Failed to load image for validation.');
+    };
+    img.src = objectUrl;
   });
 }
 
@@ -44,6 +38,8 @@ export function ImageBlockEditor({ block, onUpdate, onDelete }: ImageBlockEditor
   const [isResizing, setIsResizing] = useState(false);
   const [cropOffset, setCropOffset] = useState({ x: 0, y: 0 });
   const [imageWidth, setImageWidth] = useState<number | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const imageSrc = useImageSrc(block.content);
   const containerRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const fileInputId = `image-upload-${block.id}`;
@@ -72,19 +68,23 @@ export function ImageBlockEditor({ block, onUpdate, onDelete }: ImageBlockEditor
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      const dataUrl = event.target?.result as string;
-      const dimensionError = await validateImageDimensions(dataUrl);
-      if (dimensionError) {
-        toast.error(dimensionError);
-        return;
-      }
-      onUpdate({ ...block, content: dataUrl });
+    const dimensionError = await validateImageDimensions(file);
+    if (dimensionError) {
+      toast.error(dimensionError);
+      return;
+    }
+
+    setIsUploading(true);
+    try {
+      const ref = await uploadPageImage(file);
+      onUpdate({ ...block, content: ref });
       setCropOffset({ x: 0, y: 0 });
       setImageWidth(null);
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to upload image. Please try again.');
+    } finally {
+      setIsUploading(false);
+    }
   };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -188,6 +188,15 @@ export function ImageBlockEditor({ block, onUpdate, onDelete }: ImageBlockEditor
     };
   }, [isCropping, cropOffset]);
 
+  if (isUploading) {
+    return (
+      <div className="flex flex-col items-center justify-center h-32 bg-notion-hover rounded-lg border-2 border-dashed border-notion-divider">
+        <Loader2 className="w-6 h-6 mb-2 text-notion-icon animate-spin" />
+        <p className="text-sm text-muted-foreground">Uploading image...</p>
+      </div>
+    );
+  }
+
   if (!block.content) {
     return (
       <div 
@@ -201,7 +210,7 @@ export function ImageBlockEditor({ block, onUpdate, onDelete }: ImageBlockEditor
         <input
           id={fileInputId}
           type="file"
-          accept="image/*"
+          accept="image/jpeg,image/png,image/gif,image/webp"
           onChange={handleImageUpload}
           className="hidden"
         />
@@ -221,7 +230,7 @@ export function ImageBlockEditor({ block, onUpdate, onDelete }: ImageBlockEditor
       <div className="overflow-hidden rounded-lg">
         <img 
           ref={imageRef}
-          src={block.content} 
+          src={imageSrc ?? undefined} 
           alt="Block image" 
           className={cn(
             "w-full rounded-lg transition-transform",
@@ -287,7 +296,7 @@ export function ImageBlockEditor({ block, onUpdate, onDelete }: ImageBlockEditor
       <input
         id={fileInputId}
         type="file"
-        accept="image/*"
+        accept="image/jpeg,image/png,image/gif,image/webp"
         onChange={handleImageUpload}
         className="hidden"
       />
