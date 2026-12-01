@@ -59,6 +59,14 @@ shadcn files under `src/components/ui/` and are expected.
   `page-images` Storage bucket and saved in pages as `storage://page-images/...`
   references, which are shown through signed URLs (`src/utils/imageStorage.ts`).
   Don't store images inline as data URLs.
+- The page editor is built on BlockNote (`src/components/editor/`), set up to
+  behave like Notion: Notion's slash menu, Markdown shortcuts (including `>`
+  for toggles and `~text~` for strikethrough), block menu, page header (icon,
+  cover, title) and ••• page menu. Spacing in `notion.css` follows Notion's
+  measurements; check against Notion before changing it.
+- Page blocks are stored in BlockNote's JSON format. `src/lib/blocks.ts`
+  converts pages saved by the old editor when they load, and has the helpers
+  for page links, search text and word counts.
 - Page edits are saved after a short delay and flushed when the tab is hidden or
   closed (`src/hooks/useDatabasePages.ts`).
 - Files marked "automatically generated" (for example in

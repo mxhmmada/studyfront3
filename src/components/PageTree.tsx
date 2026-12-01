@@ -1,7 +1,7 @@
-import { useState, useMemo, useCallback, useRef } from 'react';
+import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import { ChevronRight, Plus, Trash2, FileText } from 'lucide-react';
 import { Page } from '@/types/models';
-import { getPageChildren } from '@/utils/pageHelpers';
+import { getPageAncestors, getPageChildren } from '@/utils/pageHelpers';
 import { cn } from '@/lib/utils';
 
 interface PageTreeItemProps {
@@ -164,6 +164,19 @@ interface PageTreeProps {
 
 export function PageTree({ pages, selectedPageId, onSelect, onAddPage, onDelete, onMovePage }: PageTreeProps) {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+
+  // Like Notion, opening a page reveals it in the sidebar by expanding its parents.
+  useEffect(() => {
+    if (!selectedPageId) return;
+    const parents = getPageAncestors(pages, selectedPageId).slice(0, -1);
+    if (parents.length === 0) return;
+    setExpandedIds(prev => {
+      if (parents.every(p => prev.has(p.id))) return prev;
+      const next = new Set(prev);
+      parents.forEach(p => next.add(p.id));
+      return next;
+    });
+  }, [selectedPageId, pages]);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
 

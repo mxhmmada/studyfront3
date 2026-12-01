@@ -1,32 +1,4 @@
-import { v4 as uuidv4 } from 'uuid';
-import { Page, Block } from '@/types/models';
-
-const EMOJI_LIST = ['📝', '📄', '📋', '📌', '📎', '🗒️', '💡', '⭐', '🎯', '📚', '🔖', '💼', '🏠', '🚀', '💻', '🎨'];
-
-export const getRandomEmoji = (): string => {
-  return EMOJI_LIST[Math.floor(Math.random() * EMOJI_LIST.length)];
-};
-
-export const createNewPage = (parentId?: string): Page => {
-  return {
-    id: uuidv4(),
-    title: '',
-    icon: '', // No icon by default
-    banner: null,
-    parentId: parentId || null,
-    blocks: [createNewBlock('text')],
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-  };
-};
-
-export const createNewBlock = (type: Block['type'] = 'text', content = ''): Block => {
-  return {
-    id: uuidv4(),
-    type,
-    content,
-  };
-};
+import { Page } from '@/types/models';
 
 export const getPageChildren = (pages: Page[], parentId: string): Page[] => {
   return pages.filter(page => page.parentId === parentId);
@@ -34,4 +6,18 @@ export const getPageChildren = (pages: Page[], parentId: string): Page[] => {
 
 export const buildPageTree = (pages: Page[]): Page[] => {
   return pages.filter(page => !page.parentId);
+};
+
+/** The chain of pages from the top level down to `pageId` (inclusive). */
+export const getPageAncestors = (pages: Page[], pageId: string): Page[] => {
+  const byId = new Map(pages.map(p => [p.id, p]));
+  const chain: Page[] = [];
+  const seen = new Set<string>();
+  let current = byId.get(pageId);
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id);
+    chain.unshift(current);
+    current = current.parentId ? byId.get(current.parentId) : undefined;
+  }
+  return chain;
 };

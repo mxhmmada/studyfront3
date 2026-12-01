@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { Search, FileText, X } from 'lucide-react';
 import { Page } from '@/types/models';
 import { cn } from '@/lib/utils';
+import { blocksToPlainText } from '@/lib/blocks';
 
 interface SearchModalProps {
   isOpen: boolean;
@@ -24,11 +25,7 @@ export function SearchModal({ isOpen, onClose, pages, onSelectPage }: SearchModa
 
   // Get content snippet for a page
   const getContentSnippet = (page: Page): string => {
-    const allContent = page.blocks
-      .filter(b => b.type !== 'image' && b.type !== 'divider' && b.type !== 'page')
-      .map(b => b.content)
-      .join(' ')
-      .trim();
+    const allContent = blocksToPlainText(page.blocks).replace(/\n/g, ' ').trim();
     
     if (!allContent) return '';
     
@@ -52,10 +49,7 @@ export function SearchModal({ isOpen, onClose, pages, onSelectPage }: SearchModa
     const results: SearchResult[] = [];
 
     for (const page of pages) {
-      const allContent = page.blocks
-        .filter(b => b.type !== 'image' && b.type !== 'divider' && b.type !== 'page')
-        .map(b => b.content)
-        .join(' ');
+      const allContent = blocksToPlainText(page.blocks).replace(/\n/g, ' ');
       
       // Check title match
       const titleLower = page.title.toLowerCase();
