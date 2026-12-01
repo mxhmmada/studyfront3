@@ -40,7 +40,7 @@
     --input: 35 15% 88%;
     --ring: 32 95% 44%;
 
-    --radius: 0.75rem;
+    --radius: 0.5rem;
 
     /* Sidebar - slightly darker warm gray */
     --sidebar-background: 40 12% 96%;
@@ -53,8 +53,8 @@
     --sidebar-ring: 32 95% 44%;
 
     /* Custom Notion-style tokens */
-    --notion-hover: 35 25% 94%;
-    --notion-selected: 32 40% 92%;
+    --notion-hover: 36 14% 92.5%;
+    --notion-selected: 36 12% 89.5%;
     --notion-divider: 35 10% 90%;
     --notion-icon: 30 8% 55%;
     --notion-placeholder: 30 8% 60%;
@@ -101,15 +101,15 @@
     --sidebar-border: 30 10% 15%;
     --sidebar-ring: 32 90% 55%;
 
-    --notion-hover: 30 10% 12%;
-    --notion-selected: 32 20% 15%;
+    --notion-hover: 30 6% 14%;
+    --notion-selected: 30 6% 18%;
     --notion-divider: 30 10% 18%;
     --notion-icon: 35 10% 50%;
     --notion-placeholder: 35 10% 45%;
     --font-sans: Lato, ui-sans-serif, system-ui, sans-serif, Apple Color Emoji, Segoe UI Emoji, Segoe UI Symbol, Noto Color Emoji;
     --font-serif: "Playfair Display", ui-serif, Georgia, Cambria, Times New Roman, Times, serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace;
-    --radius: 0.75rem;
+    --radius: 0.5rem;
   }
 }
 
@@ -127,12 +127,12 @@
 @layer components {
   /* Notion-style sidebar item */
   .sidebar-item {
-    @apply flex items-center gap-2 px-2 py-1.5 rounded-md text-sm cursor-pointer transition-colors;
+    @apply flex items-center gap-2 h-[30px] px-2 rounded-md text-sm cursor-pointer transition-colors;
     @apply text-sidebar-foreground hover:bg-[hsl(var(--notion-hover))];
   }
 
   .sidebar-item-active {
-    @apply bg-[hsl(var(--notion-selected))] text-foreground font-medium;
+    @apply bg-[hsl(var(--notion-selected))] hover:bg-[hsl(var(--notion-selected))] text-foreground font-medium;
   }
 
   /* Notion-style page title */

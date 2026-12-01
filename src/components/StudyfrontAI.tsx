@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { Plus, Mic, Send, Sparkles, X, Image, FileText } from 'lucide-react';
+import { Plus, Mic, ArrowUp, X, Image, FileText } from 'lucide-react';
 import {
   Popover,
   PopoverContent,
@@ -41,25 +41,22 @@ export function StudyfrontAI({ onBack }: StudyfrontAIProps) {
   };
 
   return (
-    <div className="flex-1 flex flex-col bg-background">
+    <div className="h-full flex flex-col bg-background">
       {/* Main Content - Centered */}
-      <div className="flex-1 flex flex-col items-center justify-center p-8">
-        <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-primary/20 to-primary/5 flex items-center justify-center mb-5">
-          <Sparkles className="w-8 h-8 text-primary" />
-        </div>
-        <h1 className="text-xl font-semibold text-foreground mb-1.5 flex items-center gap-2">
-          StudyFront AI
-          <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary">
-            Coming soon
-          </span>
+      <div className="flex-1 flex flex-col items-center justify-center p-8 pb-32">
+        <span className="mb-4 text-xs font-medium px-2 py-0.5 rounded-md bg-[hsl(var(--notion-hover))] text-muted-foreground">
+          Coming soon
+        </span>
+        <h1 className="text-2xl font-bold tracking-tight text-foreground mb-2 text-center">
+          What are you studying today?
         </h1>
-        <p className="text-sm text-muted-foreground text-center max-w-sm mb-8">
-          Your intelligent study assistant is on its way. Soon you'll be able to
-          ask questions, get explanations, and enhance your learning experience.
+        <p className="text-sm text-muted-foreground text-center max-w-md mb-8">
+          Soon you'll be able to ask questions about your notes, get topics
+          explained, and quiz yourself.
         </p>
 
-        {/* Prompt Bar — pill-shaped, centered, constrained width */}
-        <div className="w-full max-w-lg">
+        {/* Prompt box */}
+        <div className="w-full max-w-xl">
           {/* Attachments Preview */}
           {attachments.length > 0 && (
             <div className="flex flex-wrap gap-2 mb-3 justify-center">
@@ -85,7 +82,7 @@ export function StudyfrontAI({ onBack }: StudyfrontAIProps) {
             </div>
           )}
 
-          <div className="flex items-center gap-2 bg-accent/50 rounded-full px-3 py-2 border border-border/50 shadow-sm">
+          <div className="flex items-center gap-2 bg-background rounded-xl px-2.5 py-2 border border-border shadow-[0_1px_3px_rgba(0,0,0,0.04)] focus-within:border-foreground/25 transition-colors">
             {/* Attach Button */}
             <Popover>
               <PopoverTrigger asChild>
@@ -167,7 +164,7 @@ export function StudyfrontAI({ onBack }: StudyfrontAIProps) {
                   : 'bg-muted text-muted-foreground cursor-not-allowed'
               )}
             >
-              <Send className="w-4 h-4" />
+              <ArrowUp className="w-4 h-4" />
             </button>
           </div>
         </div>

@@ -84,7 +84,7 @@ export function useTabs(userId: string | undefined, defaultWorkspaceId: string |
     saveTabsToDb(tabs, activeTabId);
   }, [tabs, activeTabId, loaded, saveEnabled, userId, saveTabsToDb]);
 
-  const addTab = useCallback((workspaceId: string | null, label: string, opts?: { type?: TabType; icon?: string; selectedPageId?: string | null; section?: SidebarSection }) => {
+  const addTab = useCallback((workspaceId: string | null, label: string, opts?: { type?: TabType; icon?: string; selectedPageId?: string | null; section?: SidebarSection; subSection?: NotesSubSection }) => {
     const newTab = createTab(workspaceId, label, opts);
     setTabs(prev => [...prev, newTab]);
     setActiveTabId(newTab.id);
@@ -146,6 +146,20 @@ export function useTabs(userId: string | undefined, defaultWorkspaceId: string |
     });
   }, [tabs, addTab]);
 
+  // Open the Practice or Exams page (reuses its tab if one is already open)
+  const openSectionTab = useCallback((workspaceId: string | null, subSection: 'practice' | 'exams') => {
+    const existing = tabs.find(t => t.type === 'section' && t.subSection === subSection);
+    if (existing) {
+      setActiveTabId(existing.id);
+      return existing;
+    }
+    return addTab(workspaceId, subSection === 'practice' ? 'Practice questions' : 'Exams', {
+      type: 'section',
+      icon: '',
+      subSection,
+    });
+  }, [tabs, addTab]);
+
   // Convenience setters for active tab
   const setSection = useCallback((section: SidebarSection) => {
     updateTab(activeTabId, { section, mainView: 'content' });
@@ -188,6 +202,7 @@ export function useTabs(userId: string | undefined, defaultWorkspaceId: string |
     reorderTabs,
     loadPageInActiveTab,
     openAITab,
+    openSectionTab,
     setSection,
     setSubSection,
     setMainView,
