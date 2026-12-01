@@ -67,6 +67,7 @@ export function PageEditor({
 }: PageEditorProps) {
   const [appearance, setAppearance] = useState(() => loadAppearance(page.id));
   const editorRef = useRef<NotionEditorHandle>(null);
+  const scrollAreaRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setAppearance(loadAppearance(page.id));
@@ -131,7 +132,7 @@ export function PageEditor({
         onDelete={() => onDeletePage(page.id)}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+      <div ref={scrollAreaRef} className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
         <PageHeader
           page={page}
           onUpdatePage={onUpdatePage}
@@ -145,8 +146,12 @@ export function PageEditor({
             page={page}
             pages={pages}
             dark={isDarkMode}
-            onChange={(blocks: Block[]) => onUpdatePage({ ...pageRef.current, blocks })}
+            onChange={(pageId: string, blocks: Block[]) => {
+              const target = pagesRef.current.find(p => p.id === pageId);
+              if (target) onUpdatePage({ ...target, blocks });
+            }}
             onOpenPage={onNavigateToPage}
+            selectionArea={scrollAreaRef}
             onCreateSubpage={title => {
               const child = onAddPage(pageRef.current.id);
               if (title) onUpdatePage({ ...child, title });
