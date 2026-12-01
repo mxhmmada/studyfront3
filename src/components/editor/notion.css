@@ -343,11 +343,11 @@
   font-style: normal;
 }
 
-/* To-do: 24px checkbox column and a 2px gap, so text starts 28px in (as in Notion) */
+/* To-do: a 24px checkbox column, so the text starts one step (24px) in, like lists and toggles */
 .notion-editor [data-content-type="checkListItem"] > div[contenteditable="false"] {
   width: 24px;
   min-width: 24px;
-  margin-right: 2px;
+  margin-right: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -363,4 +363,89 @@
 }
 .notion-editor .bn-block-group .bn-block-group {
   border-left: none !important;
+}
+
+/*
+ * One left edge for everything. Every block's first visible thing (text,
+ * bullet column, checkbox column, toggle arrow, quote bar, callout box, code
+ * box, image, divider) starts on the same line as the title's text, and
+ * list-like blocks put their text exactly one 24px step in. Nested blocks
+ * start where their parent's text starts.
+ */
+.notion-editor .bn-block-content[data-content-type="bulletListItem"]::before,
+.notion-editor .bn-block-content[data-content-type="numberedListItem"]::before {
+  min-width: 24px;
+  padding-right: 0;
+  justify-content: center;
+}
+/* Toggle: the arrow takes the same 24px column as a bullet */
+.notion-editor .bn-toggle-wrapper {
+  padding-left: 2px;
+}
+.notion-editor .bn-toggle-button {
+  width: 24px;
+  height: 24px;
+  margin-top: 3px;
+  padding: 3px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.notion-editor .bn-toggle-button:hover {
+  background: hsl(var(--notion-hover));
+}
+.notion-editor .bn-toggle-slot > .bn-block-content {
+  padding-left: 0;
+}
+/* The slot is display: contents, so children sit 24px from the wrapper's
+   edge; the wrapper is padded 2px, so 22px puts them one step in. */
+.notion-editor .bn-toggle-slot > .bn-block-group {
+  margin-left: 22px;
+}
+/* Boxes (callout, code) start on the text edge rather than 2px before it */
+.notion-editor .bn-block-content[data-content-type="callout"],
+.notion-editor .bn-block-content[data-content-type="codeBlock"] {
+  margin-left: 2px;
+  width: calc(100% - 2px);
+}
+
+/* Block selection (Notion's light blue) */
+.notion-editor .bn-block-outer.notion-block-selected > .bn-block {
+  background: rgba(35, 131, 226, 0.14);
+  border-radius: 4px;
+}
+.dark .notion-editor .bn-block-outer.notion-block-selected > .bn-block {
+  background: rgba(35, 131, 226, 0.24);
+}
+/* While blocks are selected there is no text caret or text highlight... */
+.notion-editor .notion-has-block-selection {
+  caret-color: transparent;
+}
+.notion-editor .notion-has-block-selection ::selection {
+  background: transparent;
+}
+/* ...and no text formatting toolbar. */
+.bn-container:has(.notion-has-block-selection) .bn-formatting-toolbar,
+.notion-box-selecting .bn-formatting-toolbar {
+  display: none;
+}
+/* The box drawn while dragging to select */
+.notion-selection-box {
+  position: absolute;
+  z-index: 20;
+  pointer-events: none;
+  background: rgba(35, 131, 226, 0.12);
+  border-radius: 2px;
+}
+.notion-box-selecting,
+.notion-box-selecting * {
+  user-select: none;
+  cursor: default !important;
+}
+/* A selected image/divider shows only Notion's block highlight, not BlockNote's extra outline */
+.notion-editor .notion-block-selected .bn-block-content.ProseMirror-selectednode > ::after,
+.notion-editor .notion-block-selected .ProseMirror-selectednode > .bn-block-content > ::after {
+  display: none;
 }

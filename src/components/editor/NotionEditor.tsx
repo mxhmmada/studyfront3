@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
+import { forwardRef, useContext, useEffect, useImperativeHandle, useMemo, useRef, type RefObject } from 'react';
 import '@blocknote/mantine/style.css';
 import './notion.css';
 import { createExtension } from '@blocknote/core';
@@ -36,7 +36,9 @@ import { Page, Block } from '@/types/models';
 import { uploadPageImage, isStorageRef, resolveImageUrl } from '@/utils/imageStorage';
 import { inlineText } from '@/lib/blocks';
 import { notionSchema, type NotionEditor as NotionEditorType } from './schema';
-import { EditorPagesContext } from './context';
+import { EditorActionsContext, EditorPagesContext } from './context';
+import { blockSelectionExtension, getSelectedBlockIds, selectBlocks } from './blockSelection';
+import { useBlockMarquee } from './useBlockMarquee';
 import { getNotionSlashItems, type NotionSlashItem } from './slashItems';
 import { NotionSlashMenu } from './slashMenu';
 
@@ -48,12 +50,15 @@ interface NotionEditorProps {
   page: Page;
   pages: Page[];
   dark: boolean;
-  onChange: (blocks: Block[]) => void;
+  /** The page id is passed back because this can fire after the editor has moved on (e.g. while unmounting). */
+  onChange: (pageId: string, blocks: Block[]) => void;
   onOpenPage: (pageId: string) => void;
   /** Creates a sub-page of this page (optionally titled) and returns it. */
   onCreateSubpage: (title?: string) => Page | null;
   /** Moves a block out of this page onto the end of another page. */
   onMoveBlockToPage: (targetPageId: string, block: Block) => void;
+  /** The scrolling page area: pressing and dragging in its empty space selects blocks. */
+  selectionArea: RefObject<HTMLElement>;
 }
 
 // Notion's names for the "Turn into" choices.
@@ -138,8 +143,12 @@ function DuplicateItem() {
     <Components.Generic.Menu.Item
       className="bn-menu-item"
       onClick={() => {
-        const { id: _id, ...copy } = block;
-        editor.insertBlocks([copy as never], block, 'after');
+        const selected = getSelectedBlockIds(editor.prosemirrorView.state);
+        const targets = selected.includes(block.id) ? selected : [block.id];
+        const blocks = targets.map(id => editor.getBlock(id)).filter((b): b is NonNullable<typeof b> => !!b);
+        const copies = blocks.map(({ id: _id, ...rest }) => rest);
+        const inserted = editor.insertBlocks(copies as never, targets[targets.length - 1], 'after');
+        if (targets.length > 1) selectBlocks(editor as never, inserted.map(b => b.id));
       }}
     >
       <MenuRow icon={Copy} label="Duplicate" shortcut={isMac ? '⌘D' : 'Ctrl+D'} />
@@ -165,7 +174,8 @@ function DeleteItem() {
   );
 }
 
-function TurnIntoItem({ onTurnIntoPage }: { onTurnIntoPage: (blockId: string) => void }) {
+function TurnIntoItem() {
+  const { turnIntoPage: onTurnIntoPage } = useContext(EditorActionsContext);
   const Components = useComponentsContext()!;
   const editor = useBlockNoteEditor() as unknown as NotionEditorType;
   const block = useSideMenuBlock();
@@ -213,7 +223,9 @@ function TurnIntoItem({ onTurnIntoPage }: { onTurnIntoPage: (blockId: string) =>
   );
 }
 
-function MoveToItem({ pages, currentPageId, onMove }: { pages: Page[]; currentPageId: string; onMove: (pageId: string, block: Block) => void }) {
+function MoveToItem() {
+  const { pages, currentPageId } = useContext(EditorPagesContext);
+  const { moveBlockToPage: onMove } = useContext(EditorActionsContext);
   const Components = useComponentsContext()!;
   const editor = useBlockNoteEditor();
   const block = useSideMenuBlock();
@@ -249,13 +261,36 @@ function MoveToItem({ pages, currentPageId, onMove }: { pages: Page[]; currentPa
   );
 }
 
+function NotionDragHandleMenu() {
+  return (
+    <DragHandleMenu>
+      <TurnIntoItem />
+      <BlockColorsItem>
+        <MenuRow icon={Palette} label="Color" />
+      </BlockColorsItem>
+      <DuplicateItem />
+      <MoveToItem />
+      <DeleteItem />
+    </DragHandleMenu>
+  );
+}
+
+// Defined once at module level: an inline component here would be a new
+// component type on every render, remounting the handles while you type.
+function NotionSideMenu(props: React.ComponentProps<typeof SideMenu>) {
+  return <SideMenu {...props} dragHandleMenu={NotionDragHandleMenu} />;
+}
+
+/** How long typing can run before the page (title bar, word count, saving) hears about it. */
+const EMIT_DELAY_MS = 250;
+
 /**
  * The page body editor. Notion behaviour: "/" menu, Markdown shortcuts,
  * + and ⋮⋮ handles, the selection toolbar, colours, nesting with Tab and
  * drag-and-drop.
  */
 export const NotionEditor = forwardRef<NotionEditorHandle, NotionEditorProps>(function NotionEditor(
-  { page, pages, dark, onChange, onOpenPage, onCreateSubpage, onMoveBlockToPage },
+  { page, pages, dark, onChange, onOpenPage, onCreateSubpage, onMoveBlockToPage, selectionArea },
   ref
 ) {
   // Callbacks change on every render; the editor is created once, so read them through a ref.
@@ -263,7 +298,12 @@ export const NotionEditor = forwardRef<NotionEditorHandle, NotionEditorProps>(fu
   callbacks.current = { onChange, onOpenPage, onCreateSubpage, onMoveBlockToPage };
 
   const initialBlocks = useRef(page.blocks);
-  const lastEmitted = useRef(JSON.stringify(page.blocks));
+  const pageId = useRef(page.id).current;
+  // Copies of the document this editor has handed to the app recently. Any of
+  // them can come back as `page.blocks` (sometimes late, after newer typing);
+  // those must never be loaded back into the editor.
+  const recentlyEmitted = useRef<string[]>([JSON.stringify(page.blocks)]);
+  const emitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const turnIntoPage = (editor: NotionEditorType, blockId: string) => {
     const block = editor.getBlock(blockId);
@@ -282,6 +322,28 @@ export const NotionEditor = forwardRef<NotionEditorHandle, NotionEditorProps>(fu
       uploadFile: (file: File) => uploadPageImage(file),
       resolveFileUrl: async (url: string) => (isStorageRef(url) ? (await resolveImageUrl(url)) ?? url : url),
       tabBehavior: 'prefer-indent',
+      // Pasting copied blocks with the caret at the very start or end of a line
+      // inserts them as whole blocks above/below it (Notion), instead of merging
+      // the first/last pasted block into that line.
+      pasteHandler: ({ event, editor, defaultPasteHandler }) => {
+        const html = event.clipboardData?.getData('blocknote/html');
+        const { selection } = editor.prosemirrorView.state;
+        if (!html || !selection.empty) return defaultPasteHandler();
+        const { $from } = selection;
+        const lineHasText = $from.parent.content.size > 0;
+        const atStart = $from.parentOffset === 0;
+        const atEnd = $from.parentOffset === $from.parent.content.size;
+        if (!lineHasText || (!atStart && !atEnd)) return defaultPasteHandler();
+        const blocks = editor.tryParseHTMLToBlocks(html);
+        if (!blocks.length) return defaultPasteHandler();
+        const current = editor.getTextCursorPosition().block;
+        const inserted = editor.insertBlocks(blocks as never, current, atStart ? 'before' : 'after');
+        const lastInserted = inserted[inserted.length - 1];
+        if (atEnd && lastInserted) {
+          try { editor.setTextCursorPosition(lastInserted, 'end'); } catch { /* non-text block */ }
+        }
+        return true;
+      },
       trailingBlock: true,
       placeholders: {
         default: "Type '/' for commands",
@@ -294,6 +356,7 @@ export const NotionEditor = forwardRef<NotionEditorHandle, NotionEditorProps>(fu
         quote: 'Empty quote',
       },
       extensions: [
+        blockSelectionExtension(),
         // Notion's Markdown and keyboard shortcuts, taking priority over BlockNote's own.
         createExtension(({ editor }: { editor: NotionEditorType }) => {
           const turnInto = (type: string, props: Record<string, unknown> = {}) => () => {
@@ -324,6 +387,28 @@ export const NotionEditor = forwardRef<NotionEditorHandle, NotionEditorProps>(fu
             shortcuts[`Mod-Alt-${key}`] = run;
             shortcuts[`Mod-Shift-${key}`] = run;
           }
+          // Enter inside a callout starts a new line in the callout (Notion keeps
+          // you writing inside it). Enter on an empty last line leaves the callout.
+          shortcuts['Enter'] = () => {
+            const view = editor.prosemirrorView;
+            const { selection } = view.state;
+            if (!selection.empty || editor.getTextCursorPosition().block.type !== 'callout') return false;
+            const { $from } = selection;
+            const parent = $from.parent;
+            const atEnd = $from.parentOffset === parent.content.size;
+            if (atEnd && parent.lastChild?.type.name === 'hardBreak') {
+              view.dispatch(view.state.tr.delete($from.pos - 1, $from.pos));
+              const callout = editor.getTextCursorPosition().block;
+              const [next] = editor.insertBlocks([{ type: 'paragraph' }], callout, 'after');
+              editor.setTextCursorPosition(next, 'start');
+              return true;
+            }
+            if (atEnd && parent.content.size === 0) return false; // empty callout: default (new line below)
+            const hardBreak = view.state.schema.nodes.hardBreak;
+            if (!hardBreak) return false;
+            view.dispatch(view.state.tr.replaceSelectionWith(hardBreak.create()).scrollIntoView());
+            return true;
+          };
           shortcuts['Mod-d'] = () => {
             const block = editor.getTextCursorPosition().block;
             const { id: _id, ...copy } = block;
@@ -383,6 +468,8 @@ export const NotionEditor = forwardRef<NotionEditorHandle, NotionEditorProps>(fu
     []
   );
 
+  useBlockMarquee(editor, selectionArea);
+
   useImperativeHandle(ref, () => ({
     focusStart: () => {
       const first = editor.document[0];
@@ -391,14 +478,65 @@ export const NotionEditor = forwardRef<NotionEditorHandle, NotionEditorProps>(fu
     },
   }), [editor]);
 
+  // Typing stays inside the editor; the app gets the document at most every
+  // EMIT_DELAY_MS, and straight away when leaving the page or closing the tab.
+  const emitNow = useRef(() => {});
+  emitNow.current = () => {
+    if (emitTimer.current) {
+      clearTimeout(emitTimer.current);
+      emitTimer.current = null;
+    }
+    const blocks = editor.document as unknown as Block[];
+    const json = JSON.stringify(blocks);
+    const recent = recentlyEmitted.current;
+    if (recent[recent.length - 1] === json) return;
+    recent.push(json);
+    if (recent.length > 30) recent.shift();
+    callbacks.current.onChange(pageId, blocks);
+  };
+  const scheduleEmit = () => {
+    if (!emitTimer.current) emitTimer.current = setTimeout(() => emitNow.current(), EMIT_DELAY_MS);
+  };
+
+  useEffect(() => {
+    const flush = () => emitNow.current();
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    // Capture phase, so this runs before the save queue flushes on the same event.
+    window.addEventListener('pagehide', flush, true);
+    window.addEventListener('beforeunload', flush, true);
+    document.addEventListener('visibilitychange', onVisibility, true);
+    return () => {
+      window.removeEventListener('pagehide', flush, true);
+      window.removeEventListener('beforeunload', flush, true);
+      document.removeEventListener('visibilitychange', onVisibility, true);
+      flush(); // switching to another page
+    };
+  }, []);
+
   // Changes made outside the editor (e.g. a sub-page link added from the
-  // sidebar) are pushed in; changes that came from the editor are skipped.
+  // sidebar) are loaded in; copies that came from this editor are skipped.
   useEffect(() => {
     const incoming = JSON.stringify(page.blocks);
-    if (incoming === lastEmitted.current) return;
-    lastEmitted.current = incoming;
+    if (recentlyEmitted.current.includes(incoming)) return;
+    // Anything typed but not yet handed over would be overwritten; hand it over first.
+    if (emitTimer.current) {
+      emitNow.current();
+      return;
+    }
+    recentlyEmitted.current.push(incoming);
     editor.replaceBlocks(editor.document, page.blocks.length ? (page.blocks as never) : [{ type: 'paragraph' }]);
   }, [page.blocks, editor]);
+
+  const actionsContext = useMemo(
+    () => ({
+      turnIntoPage: (blockId: string) => turnIntoPage(editor, blockId),
+      moveBlockToPage: (pageId: string, block: Block) => callbacks.current.onMoveBlockToPage(pageId, block),
+    }),
+    // turnIntoPage only reads refs
+    [editor]
+  );
 
   const pagesContext = useMemo(
     () => ({ pages, currentPageId: page.id, onOpenPage: (id: string) => callbacks.current.onOpenPage(id) }),
@@ -407,6 +545,7 @@ export const NotionEditor = forwardRef<NotionEditorHandle, NotionEditorProps>(fu
 
   return (
     <EditorPagesContext.Provider value={pagesContext}>
+      <EditorActionsContext.Provider value={actionsContext}>
       <BlockNoteView
         editor={editor}
         theme={dark ? 'dark' : 'light'}
@@ -414,11 +553,7 @@ export const NotionEditor = forwardRef<NotionEditorHandle, NotionEditorProps>(fu
         slashMenu={false}
         sideMenu={false}
         formattingToolbar={false}
-        onChange={() => {
-          const blocks = editor.document as unknown as Block[];
-          lastEmitted.current = JSON.stringify(blocks);
-          callbacks.current.onChange(blocks);
-        }}
+        onChange={scheduleEmit}
       >
         <SuggestionMenuController
           triggerCharacter="/"
@@ -435,30 +570,10 @@ export const NotionEditor = forwardRef<NotionEditorHandle, NotionEditorProps>(fu
           suggestionMenuComponent={NotionSlashMenu}
           onItemClick={(item: NotionSlashItem) => item.onItemClick()}
         />
-        <SideMenuController
-          sideMenu={props => (
-            <SideMenu
-              {...props}
-              dragHandleMenu={() => (
-                <DragHandleMenu>
-                  <TurnIntoItem onTurnIntoPage={id => turnIntoPage(editor, id)} />
-                  <BlockColorsItem>
-                    <MenuRow icon={Palette} label="Color" />
-                  </BlockColorsItem>
-                  <DuplicateItem />
-                  <MoveToItem
-                    pages={pages}
-                    currentPageId={page.id}
-                    onMove={(pageId, block) => callbacks.current.onMoveBlockToPage(pageId, block)}
-                  />
-                  <DeleteItem />
-                </DragHandleMenu>
-              )}
-            />
-          )}
-        />
+        <SideMenuController sideMenu={NotionSideMenu} />
         <FormattingToolbarController formattingToolbar={NotionFormattingToolbar} />
       </BlockNoteView>
+      </EditorActionsContext.Provider>
     </EditorPagesContext.Provider>
   );
 });

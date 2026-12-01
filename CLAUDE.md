@@ -64,6 +64,16 @@ shadcn files under `src/components/ui/` and are expected.
   for toggles and `~text~` for strikethrough), block menu, page header (icon,
   cover, title) and ••• page menu. Spacing in `notion.css` follows Notion's
   measurements; check against Notion before changing it.
+- Notion-style block selection (drag a box from the margin, Esc, Shift+↑/↓,
+  then Backspace / Cmd+D / copy-cut-paste / drag) lives in
+  `src/components/editor/blockSelection.ts` (editor plugin: state, highlight,
+  keys) and `useBlockMarquee.ts` (the drag box and margin clicks).
+- Every block's left edge lines up with the title's text; list-like blocks
+  put their text one 24px step in, and nesting adds exactly 24px. Keep it that
+  way when touching `notion.css`.
+- The editor hands its document to the app at most every 250ms (and at once
+  when leaving the page or closing the tab), so typing doesn't re-render the
+  whole app. Don't send changes up on every keystroke again.
 - Page blocks are stored in BlockNote's JSON format. `src/lib/blocks.ts`
   converts pages saved by the old editor when they load, and has the helpers
   for page links, search text and word counts.

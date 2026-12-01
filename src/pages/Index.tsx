@@ -298,12 +298,12 @@ const Index = () => {
   const handleUpdatePage = (updatedPage: Page) => {
     updatePage(updatedPage);
     // If the updated page is in an active tab, sync the tab label/icon
+    const label = updatedPage.title || 'Untitled';
+    const icon = updatedPage.icon || '';
     tabs.forEach(tab => {
-      if (tab.type === 'page' && tab.selectedPageId === updatedPage.id) {
-        updateTab(tab.id, {
-          label: updatedPage.title || 'Untitled',
-          icon: updatedPage.icon || '',
-        });
+      // Only when the title or icon actually changed, so typing doesn't re-render the tab bar.
+      if (tab.type === 'page' && tab.selectedPageId === updatedPage.id && (tab.label !== label || tab.icon !== icon)) {
+        updateTab(tab.id, { label, icon });
       }
     });
   };
