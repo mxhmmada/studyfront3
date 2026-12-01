@@ -18,4 +18,17 @@ export default defineConfig(({ mode }) => ({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // Split big libraries into their own files so the browser can download
+        // them in parallel and keep them cached between app updates.
+        manualChunks: {
+          react: ["react", "react-dom", "react-router-dom"],
+          supabase: ["@supabase/supabase-js"],
+          ui: ["@hello-pangea/dnd", "lucide-react", "sonner"],
+        },
+      },
+    },
+  },
 }));

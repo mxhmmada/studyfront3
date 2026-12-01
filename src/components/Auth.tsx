@@ -3,13 +3,16 @@ import { BookOpen, Mail, Lock, User, ArrowRight, Loader2 } from 'lucide-react';
 import { lovable } from '@/integrations/lovable/index';
 import { cn } from '@/lib/utils';
 
+type AuthResult = Promise<{ error: { message: string } | null }>;
+
 interface AuthProps {
-  onSignIn: (email: string, password: string) => Promise<{ error: any }>;
-  onSignUp: (email: string, password: string, name?: string) => Promise<{ error: any }>;
+  onSignIn: (email: string, password: string) => AuthResult;
+  onSignUp: (email: string, password: string, name?: string) => AuthResult;
+  onRequestPasswordReset: (email: string) => AuthResult;
 }
 
-export function Auth({ onSignIn, onSignUp }: AuthProps) {
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+export function Auth({ onSignIn, onSignUp, onRequestPasswordReset }: AuthProps) {
+  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -25,7 +28,14 @@ export function Auth({ onSignIn, onSignUp }: AuthProps) {
     setLoading(true);
 
     try {
-      if (mode === 'signup') {
+      if (mode === 'forgot') {
+        const { error: resetError } = await onRequestPasswordReset(email);
+        if (resetError) {
+          setError(resetError.message);
+        } else {
+          setSuccess('If an account exists for that email, a password reset link is on its way.');
+        }
+      } else if (mode === 'signup') {
         const { error: signUpError } = await onSignUp(email, password, name);
         if (signUpError) {
           setError(signUpError.message);
@@ -38,7 +48,7 @@ export function Auth({ onSignIn, onSignUp }: AuthProps) {
           setError(signInError.message);
         }
       }
-    } catch (err: any) {
+    } catch {
       setError('An unexpected error occurred. Please try again.');
     } finally {
       setLoading(false);
@@ -55,7 +65,7 @@ export function Auth({ onSignIn, onSignUp }: AuthProps) {
       if (error) {
         setError('Google sign-in failed. Please try again.');
       }
-    } catch (err: any) {
+    } catch {
       setError('Google sign-in failed. Please try again.');
     } finally {
       setGoogleLoading(false);
@@ -72,10 +82,12 @@ export function Auth({ onSignIn, onSignUp }: AuthProps) {
           </div>
           <h1 className="text-2xl font-bold font-serif text-foreground">StudyFront</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            {mode === 'signin' ? 'Welcome back' : 'Create your account'}
+            {mode === 'signin' ? 'Welcome back' : mode === 'signup' ? 'Create your account' : 'Reset your password'}
           </p>
         </div>
 
+        {mode !== 'forgot' && (
+          <>
         {/* Google Sign In */}
         <button
           onClick={handleGoogleSignIn}
@@ -107,6 +119,8 @@ export function Auth({ onSignIn, onSignUp }: AuthProps) {
           <span className="text-xs text-muted-foreground">or</span>
           <div className="flex-1 h-px bg-border" />
         </div>
+          </>
+        )}
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -137,6 +151,7 @@ export function Auth({ onSignIn, onSignUp }: AuthProps) {
             />
           </div>
 
+          {mode !== 'forgot' && (
           <div className="relative">
             <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <input
@@ -150,6 +165,23 @@ export function Auth({ onSignIn, onSignUp }: AuthProps) {
               className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-border bg-card text-foreground text-sm outline-none focus:ring-2 focus:ring-ring placeholder:text-muted-foreground"
             />
           </div>
+          )}
+
+          {mode === 'signin' && (
+            <div className="-mt-2 text-right">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('forgot');
+                  setError(null);
+                  setSuccess(null);
+                }}
+                className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+              >
+                Forgot password?
+              </button>
+            </div>
+          )}
 
           {error && (
             <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-sm">
@@ -176,7 +208,7 @@ export function Auth({ onSignIn, onSignUp }: AuthProps) {
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
               <>
-                <span>{mode === 'signin' ? 'Sign in' : 'Create account'}</span>
+                <span>{mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create account' : 'Send reset link'}</span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}
@@ -195,9 +227,116 @@ export function Auth({ onSignIn, onSignUp }: AuthProps) {
           >
             {mode === 'signin' ? (
               <>Don't have an account? <span className="text-primary font-medium">Sign up</span></>
-            ) : (
+            ) : mode === 'signup' ? (
               <>Already have an account? <span className="text-primary font-medium">Sign in</span></>
+            ) : (
+              <>Remembered it? <span className="text-primary font-medium">Back to sign in</span></>
             )}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface SetNewPasswordProps {
+  onUpdatePassword: (password: string) => AuthResult;
+  onCancel: () => void;
+}
+
+/** Shown after the user opens a password-reset link from their email. */
+export function SetNewPassword({ onUpdatePassword, onCancel }: SetNewPasswordProps) {
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (password !== confirm) {
+      setError("The passwords don't match.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const { error: updateError } = await onUpdatePassword(password);
+      if (updateError) setError(updateError.message);
+    } catch {
+      setError('An unexpected error occurred. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const inputClass = "w-full pl-10 pr-4 py-2.5 rounded-lg border border-border bg-card text-foreground text-sm outline-none focus:ring-2 focus:ring-ring placeholder:text-muted-foreground";
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+      <div className="w-full max-w-sm">
+        <div className="flex flex-col items-center mb-8">
+          <div className="w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center mb-4">
+            <BookOpen className="w-7 h-7 text-primary" />
+          </div>
+          <h1 className="text-2xl font-bold font-serif text-foreground">StudyFront</h1>
+          <p className="text-sm text-muted-foreground mt-1">Choose a new password</p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="relative">
+            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="New password"
+              required
+              minLength={6}
+              maxLength={128}
+              autoComplete="new-password"
+              className={inputClass}
+            />
+          </div>
+          <div className="relative">
+            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <input
+              type="password"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              placeholder="Confirm new password"
+              required
+              minLength={6}
+              maxLength={128}
+              autoComplete="new-password"
+              className={inputClass}
+            />
+          </div>
+
+          {error && (
+            <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-sm">
+              {error}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className={cn(
+              "w-full flex items-center justify-center gap-2 py-2.5 rounded-lg font-medium text-sm transition-colors",
+              "bg-primary text-primary-foreground hover:bg-primary/90",
+              loading && "opacity-70 cursor-not-allowed"
+            )}
+          >
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <span>Save new password</span>}
+          </button>
+        </form>
+
+        <div className="mt-6 text-center">
+          <button
+            onClick={onCancel}
+            className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+          >
+            Cancel and sign out
           </button>
         </div>
       </div>

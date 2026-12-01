@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { Tab, TabType, SidebarSection, NotesSubSection, MainView, createTab } from '@/types/tabs';
 import { supabase } from '@/integrations/supabase/client';
+import type { Json } from '@/integrations/supabase/types';
 
 export function useTabs(userId: string | undefined, defaultWorkspaceId: string | null, defaultLabel: string) {
   const [tabs, setTabs] = useState<Tab[]>(() => [
@@ -71,7 +72,7 @@ export function useTabs(userId: string | undefined, defaultWorkspaceId: string |
         .from('user_tabs')
         .upsert({
           user_id: userId,
-          tabs: newTabs as any,
+          tabs: newTabs as unknown as Json,
           active_tab_id: newActiveTabId,
         }, { onConflict: 'user_id' });
     }, 800);

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Sidebar } from '@/components/Sidebar';
 import { PageEditor } from '@/components/PageEditor';
 import { EmptyState } from '@/components/EmptyState';
@@ -8,7 +8,7 @@ import { NotesPage } from '@/components/NotesPage';
 import { StudyfrontAI } from '@/components/StudyfrontAI';
 import { TrashPage } from '@/components/TrashPage';
 import { TabBar } from '@/components/TabBar';
-import { Auth } from '@/components/Auth';
+import { Auth, SetNewPassword } from '@/components/Auth';
 import { useAuth } from '@/hooks/useAuth';
 import { useWorkspaces } from '@/hooks/useWorkspaces';
 import { useDatabasePages } from '@/hooks/useDatabasePages';
@@ -19,7 +19,18 @@ import { Page } from '@/types/models';
 import { v4 as uuidv4 } from 'uuid';
 
 const Index = () => {
-  const { user, profile, loading: authLoading, signIn, signUp, signOut, isAuthenticated } = useAuth();
+  const {
+    user,
+    profile,
+    loading: authLoading,
+    signIn,
+    signUp,
+    signOut,
+    requestPasswordReset,
+    updatePassword,
+    passwordRecovery,
+    isAuthenticated,
+  } = useAuth();
   const { isDarkMode, toggleDarkMode } = useTheme();
 
   const {
@@ -51,11 +62,14 @@ const Index = () => {
     updateTabLabel,
   } = useTabs(user?.id, currentWorkspaceId, currentWorkspace?.name || 'Notes');
 
-  // Sync tab workspace when workspace changes externally
+  // Sync tab workspace when workspace changes externally. This deliberately
+  // runs only when the selected workspace changes, not when the user switches
+  // to a tab from another workspace (that tab keeps its own workspace).
   useEffect(() => {
     if (currentWorkspaceId && activeTab.workspaceId !== currentWorkspaceId) {
       setWorkspaceId(currentWorkspaceId);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentWorkspaceId]);
 
   // Remove: Do NOT set tab label to workspace name — tabs are named after their content
@@ -69,6 +83,7 @@ const Index = () => {
     selectedPage,
     selectedPageId,
     isLoaded,
+    isLoadingPages,
     addPage,
     updatePage,
     deletePage,
@@ -84,28 +99,32 @@ const Index = () => {
 
   // Sync selected page from tab to pages hook
   useEffect(() => {
-    if (activeTab.selectedPageId !== selectedPageId) {
-      selectPage(activeTab.selectedPageId);
-    }
-  }, [activeTab.selectedPageId]);
+    selectPage(activeTab.selectedPageId);
+  }, [activeTab.selectedPageId, selectPage]);
+
+  // Always points at the latest handleAddTab (defined further down), so the
+  // keyboard shortcut never uses an out-of-date workspace.
+  const addTabShortcutRef = useRef<() => void>(() => {});
 
   // Global keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Ctrl/Cmd + K → Search
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSearchOpen(true);
       }
-      // Ctrl/Cmd + T → New tab
-      if ((e.metaKey || e.ctrlKey) && e.key === 't') {
+      // Alt/Option + T → New tab. (Ctrl/Cmd + T is reserved by browsers for
+      // opening a browser tab, so the page never receives it.) e.code is
+      // used because Option + T types a symbol on a Mac.
+      if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyT') {
         e.preventDefault();
-        handleAddTab();
+        addTabShortcutRef.current();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [effectiveWorkspaceId, currentWorkspace]);
+  }, []);
 
   // Auth loading
   if (authLoading) {
@@ -118,7 +137,12 @@ const Index = () => {
 
   // Not authenticated
   if (!isAuthenticated) {
-    return <Auth onSignIn={signIn} onSignUp={signUp} />;
+    return <Auth onSignIn={signIn} onSignUp={signUp} onRequestPasswordReset={requestPasswordReset} />;
+  }
+
+  // Opened a password-reset link: choose a new password before anything else
+  if (passwordRecovery) {
+    return <SetNewPassword onUpdatePassword={updatePassword} onCancel={signOut} />;
   }
 
   // Data loading
@@ -164,8 +188,9 @@ const Index = () => {
   };
 
   const handleRestorePage = (pageId: string) => {
-    restorePage(pageId);
-    if (trashedPages.length === 1) setMainView('content');
+    const restoredCount = restorePage(pageId);
+    // Subpages come back with their page; leave the trash view once it's empty.
+    if (restoredCount > 0 && trashedPages.length - restoredCount <= 0) setMainView('content');
   };
 
   // Add subpage: creates child page AND inserts page block into parent
@@ -195,6 +220,7 @@ const Index = () => {
     // Open search immediately so user can pick what to display
     setSearchOpen(true);
   };
+  addTabShortcutRef.current = handleAddTab;
 
   const handleUpdatePage = (updatedPage: Page) => {
     updatePage(updatedPage);
@@ -218,8 +244,20 @@ const Index = () => {
     }
   };
 
+  // The sidebar shows the workspace of the tab being viewed, so it always
+  // matches the pages listed under it.
+  const displayedWorkspace = workspaces.find(w => w.id === effectiveWorkspaceId) || currentWorkspace;
+
   // Render main content based on active tab
   const renderMainContent = () => {
+    if (isLoadingPages) {
+      return (
+        <div className="flex h-full items-center justify-center">
+          <div className="animate-pulse text-muted-foreground">Loading pages...</div>
+        </div>
+      );
+    }
+
     if (activeTab.mainView === 'trash') {
       return (
         <TrashPage
@@ -298,7 +336,7 @@ const Index = () => {
         activeSection={activeTab.section}
         onChangeSection={handleSidebarSectionChange}
         workspaces={workspaces}
-        currentWorkspace={currentWorkspace}
+        currentWorkspace={displayedWorkspace}
         onSelectWorkspace={handleWorkspaceChange}
         onAddWorkspace={handleAddWorkspace}
         profile={profile}

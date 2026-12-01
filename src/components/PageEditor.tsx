@@ -18,11 +18,33 @@ interface PageEditorProps {
 }
 
 const DEFAULT_PAGE_ICON = '';
+const DEFAULT_PAGE_STYLE: PageStyle = { typography: 'default', width: 'medium' };
+const pageStyleKey = (pageId: string) => `sf-page-style-${pageId}`;
+
+// Page style (font and width) is a per-page display preference, remembered in
+// this browser. Storage can be unavailable (private mode), so never let it break the page.
+function loadPageStyle(pageId: string): PageStyle {
+  try {
+    const raw = localStorage.getItem(pageStyleKey(pageId));
+    if (raw) return { ...DEFAULT_PAGE_STYLE, ...JSON.parse(raw) };
+  } catch {
+    // ignore
+  }
+  return DEFAULT_PAGE_STYLE;
+}
+
+function savePageStyle(pageId: string, style: PageStyle) {
+  try {
+    localStorage.setItem(pageStyleKey(pageId), JSON.stringify(style));
+  } catch {
+    // ignore
+  }
+}
 
 export function PageEditor({ page, pages, onUpdatePage, onAddPage, onNavigateToPage }: PageEditorProps) {
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showStylePanel, setShowStylePanel] = useState(false);
-  const [pageStyle, setPageStyle] = useState<PageStyle>({ typography: 'default', width: 'medium' });
+  const [pageStyle, setPageStyle] = useState<PageStyle>(() => loadPageStyle(page.id));
   const [coverOffsetY, setCoverOffsetY] = useState(page.bannerOffsetY || 0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
@@ -31,6 +53,11 @@ export function PageEditor({ page, pages, onUpdatePage, onAddPage, onNavigateToP
   useEffect(() => {
     setCoverOffsetY(page.bannerOffsetY || 0);
   }, [page.id, page.bannerOffsetY]);
+
+  // Switching to another page: show that page's own style.
+  useEffect(() => {
+    setPageStyle(loadPageStyle(page.id));
+  }, [page.id]);
 
   const hasIcon = page.icon && page.icon !== DEFAULT_PAGE_ICON;
   const hasCover = !!page.banner;
@@ -80,7 +107,9 @@ export function PageEditor({ page, pages, onUpdatePage, onAddPage, onNavigateToP
   };
 
   const handleStyleUpdate = (style: Partial<PageStyle>) => {
-    setPageStyle(prev => ({ ...prev, ...style }));
+    const next = { ...pageStyle, ...style };
+    setPageStyle(next);
+    savePageStyle(page.id, next);
   };
 
   const handleMovePage = (targetPageId: string | null) => {
