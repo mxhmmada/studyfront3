@@ -7,6 +7,7 @@ import { SettingsModal } from '@/components/SettingsModal';
 import { NotesPage } from '@/components/NotesPage';
 import { StudyfrontAI } from '@/components/StudyfrontAI';
 import { TrashPage } from '@/components/TrashPage';
+import { SectionPlaceholder } from '@/components/SectionPlaceholder';
 import { TabBar } from '@/components/TabBar';
 import { Auth, SetNewPassword } from '@/components/Auth';
 import { useAuth } from '@/hooks/useAuth';
@@ -14,7 +15,7 @@ import { useWorkspaces } from '@/hooks/useWorkspaces';
 import { useDatabasePages } from '@/hooks/useDatabasePages';
 import { useTabs } from '@/hooks/useTabs';
 import { useTheme } from '@/hooks/useTheme';
-import { NotesSubSection } from '@/types/tabs';
+import { SidebarTab } from '@/types/tabs';
 import { Page } from '@/types/models';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -53,8 +54,7 @@ const Index = () => {
     reorderTabs,
     loadPageInActiveTab,
     openAITab,
-    setSection,
-    setSubSection,
+    openSectionTab,
     setMainView,
     setSelectedPageId,
     setWorkspaceId,
@@ -94,6 +94,31 @@ const Index = () => {
   } = useDatabasePages(user?.id, effectiveWorkspaceId);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>(() => {
+    try {
+      const saved = localStorage.getItem('sf-sidebar-tab');
+      if (saved === 'notes' || saved === 'practice' || saved === 'exams' || saved === 'ai') return saved;
+    } catch {
+      // storage unavailable
+    }
+    return 'notes';
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('sf-sidebar-tab', sidebarTab);
+    } catch {
+      // storage unavailable
+    }
+  }, [sidebarTab]);
+
+  // Keep the sidebar on the section that matches what's open in the main area.
+  useEffect(() => {
+    if (activeTab.type === 'ai') setSidebarTab('ai');
+    else if (activeTab.type === 'section' && (activeTab.subSection === 'practice' || activeTab.subSection === 'exams')) {
+      setSidebarTab(activeTab.subSection);
+    } else if (activeTab.type === 'page') setSidebarTab('notes');
+  }, [activeTab.id, activeTab.type, activeTab.subSection]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -170,11 +195,6 @@ const Index = () => {
     selectPage(id);
   };
 
-  const handleSelectSection = (section: NotesSubSection) => {
-    setSubSection(section);
-    setMainView('content');
-  };
-
   const handleWorkspaceChange = (workspaceId: string) => {
     selectWorkspace(workspaceId);
     setWorkspaceId(workspaceId);
@@ -235,13 +255,15 @@ const Index = () => {
     });
   };
 
-  const handleSidebarSectionChange = (section: 'notes' | 'ai') => {
-    if (section === 'ai') {
-      openAITab(effectiveWorkspaceId);
-    } else {
-      setSection(section);
-      setSubSection('overview');
-    }
+  const handleChangeSidebarTab = (tab: SidebarTab) => {
+    setSidebarTab(tab);
+    if (tab === 'ai') openAITab(effectiveWorkspaceId);
+    else if (tab === 'practice' || tab === 'exams') openSectionTab(effectiveWorkspaceId, tab);
+  };
+
+  const handleNewPage = () => {
+    const newPage = addPage();
+    loadPageInActiveTab(effectiveWorkspaceId, newPage.id, newPage.title || 'Untitled', newPage.icon || '');
   };
 
   // The sidebar shows the workspace of the tab being viewed, so it always
@@ -289,9 +311,22 @@ const Index = () => {
       }
     }
 
-    // Section tab (overview or notes list)
-    if (activeTab.subSection === 'overview') {
-      return <NotesPage onSelectSection={handleSelectSection} />;
+    // Practice / Exams
+    if (activeTab.type === 'section' && (activeTab.subSection === 'practice' || activeTab.subSection === 'exams')) {
+      return <SectionPlaceholder section={activeTab.subSection} />;
+    }
+
+    // Notes home
+    if (activeTab.type === 'section') {
+      return (
+        <NotesPage
+          pages={pages}
+          firstName={profile?.name ? profile.name.split(' ')[0] : null}
+          workspaceName={displayedWorkspace?.name ?? null}
+          onSelectPage={handleSelectPage}
+          onNewPage={handleNewPage}
+        />
+      );
     }
 
     // Fallback: if selectedPage exists
@@ -322,8 +357,7 @@ const Index = () => {
           if (parentId) {
             handleAddSubpage(parentId);
           } else {
-            const newPage = addPage();
-            loadPageInActiveTab(effectiveWorkspaceId, newPage.id, newPage.title || 'Untitled', newPage.icon || '');
+            handleNewPage();
           }
         }}
         onDeletePage={deletePage}
@@ -333,8 +367,9 @@ const Index = () => {
         onOpenSearch={() => setSearchOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenTrash={() => setMainView('trash')}
-        activeSection={activeTab.section}
-        onChangeSection={handleSidebarSectionChange}
+        activeTab={sidebarTab}
+        onChangeTab={handleChangeSidebarTab}
+        onNewChat={() => openAITab(effectiveWorkspaceId)}
         workspaces={workspaces}
         currentWorkspace={displayedWorkspace}
         onSelectWorkspace={handleWorkspaceChange}

@@ -1,75 +1,82 @@
-import { FileText, HelpCircle, GraduationCap, Clock } from 'lucide-react';
+import { FileText, Plus } from 'lucide-react';
+import { formatDistanceToNow } from 'date-fns';
+import { Page } from '@/types/models';
 
 interface NotesPageProps {
-  onSelectSection: (section: string) => void;
+  pages: Page[];
+  firstName: string | null;
+  workspaceName: string | null;
+  onSelectPage: (id: string) => void;
+  onNewPage: () => void;
 }
 
-const sections = [
-  {
-    id: 'notes',
-    title: 'Notes',
-    description: 'Create and organize your notes',
-    icon: FileText,
-    color: 'bg-blue-500/10 text-blue-600 dark:text-blue-400',
-  },
-  {
-    id: 'practice',
-    title: 'Practice Questions',
-    description: 'Test your knowledge',
-    icon: HelpCircle,
-    color: 'bg-green-500/10 text-green-600 dark:text-green-400',
-  },
-  {
-    id: 'exams',
-    title: 'Exams',
-    description: 'Prepare for your exams',
-    icon: GraduationCap,
-    color: 'bg-purple-500/10 text-purple-600 dark:text-purple-400',
-  },
-  {
-    id: 'coming-soon',
-    title: 'Coming Soon',
-    description: 'More features on the way',
-    icon: Clock,
-    color: 'bg-orange-500/10 text-orange-600 dark:text-orange-400',
-  },
-];
+function editedAgo(timestamp: number) {
+  if (Date.now() - timestamp < 60_000) return 'Just now';
+  return formatDistanceToNow(timestamp, { addSuffix: true }).replace('about ', '');
+}
 
-export function NotesPage({ onSelectSection }: NotesPageProps) {
+function greeting(date: Date) {
+  const hour = date.getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 18) return 'Good afternoon';
+  return 'Good evening';
+}
+
+/** The home screen for notes: a greeting and the pages edited most recently. */
+export function NotesPage({ pages, firstName, workspaceName, onSelectPage, onNewPage }: NotesPageProps) {
+  const recent = [...pages].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8);
+
   return (
-    <div className="flex-1 flex flex-col items-center justify-center p-8 bg-background">
-      <div className="max-w-2xl w-full">
-        <h1 className="text-3xl font-bold text-foreground mb-2 text-center">
-          Notes
+    <div className="h-full overflow-y-auto custom-scrollbar bg-background">
+      <div className="max-w-3xl mx-auto px-6 md:px-12 pt-20 pb-16">
+        <h1 className="text-3xl font-bold tracking-tight text-foreground">
+          {greeting(new Date())}{firstName ? `, ${firstName}` : ''}
         </h1>
-        <p className="text-muted-foreground text-center mb-8">
-          Choose a section to get started
-        </p>
+        {workspaceName && <p className="mt-1.5 text-sm text-muted-foreground">{workspaceName}</p>}
 
-        <div className="grid grid-cols-2 gap-4">
-          {sections.map((section) => {
-            const Icon = section.icon;
-            return (
-              <button
-                key={section.id}
-                onClick={() => onSelectSection(section.id)}
-                className="flex flex-col items-center justify-center p-6 rounded-xl border border-border bg-card hover:bg-accent/50 hover:border-primary/20 transition-all group"
-              >
-                <div
-                  className={`w-14 h-14 rounded-xl ${section.color} flex items-center justify-center mb-4 group-hover:scale-110 transition-transform`}
-                >
-                  <Icon className="w-7 h-7" />
-                </div>
-                <h3 className="text-lg font-semibold text-foreground mb-1">
-                  {section.title}
-                </h3>
-                <p className="text-sm text-muted-foreground text-center">
-                  {section.description}
-                </p>
-              </button>
-            );
-          })}
+        <div className="mt-10 flex items-center justify-between">
+          <h2 className="text-xs font-medium text-muted-foreground">Recently edited</h2>
+          <button
+            onClick={onNewPage}
+            className="flex items-center gap-1.5 h-7 px-2 rounded-md text-sm text-muted-foreground hover:bg-[hsl(var(--notion-hover))] hover:text-foreground transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            New page
+          </button>
         </div>
+
+        {recent.length === 0 ? (
+          <div className="mt-3 rounded-lg border border-dashed border-border px-6 py-10 text-center">
+            <p className="text-sm text-foreground">No notes yet</p>
+            <p className="mt-1 text-sm text-muted-foreground">Create a page for each subject, topic or class.</p>
+            <button
+              onClick={onNewPage}
+              className="mt-4 inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              New page
+            </button>
+          </div>
+        ) : (
+          <ul className="mt-2 border-t border-[hsl(var(--notion-divider))]">
+            {recent.map(page => (
+              <li key={page.id}>
+                <button
+                  onClick={() => onSelectPage(page.id)}
+                  className="w-full flex items-center gap-3 h-10 px-2 -mx-2 rounded-md text-left hover:bg-[hsl(var(--notion-hover))] transition-colors"
+                >
+                  <span className="w-5 flex justify-center text-base leading-none flex-shrink-0">
+                    {page.icon || <FileText className="w-4 h-4 text-[hsl(var(--notion-icon))]" />}
+                  </span>
+                  <span className="flex-1 truncate text-sm text-foreground">{page.title || 'Untitled'}</span>
+                  <span className="text-xs text-muted-foreground flex-shrink-0">
+                    {editedAgo(page.updatedAt)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );

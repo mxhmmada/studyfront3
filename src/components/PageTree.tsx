@@ -83,13 +83,15 @@ function PageTreeItem({
 
         {/* Icon */}
         {page.icon ? (
-          <span className="text-base flex-shrink-0">{page.icon}</span>
+          <span className="w-5 text-center text-[15px] leading-none flex-shrink-0">{page.icon}</span>
         ) : (
-          <FileText className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+          <span className="w-5 flex justify-center flex-shrink-0">
+            <FileText className="w-4 h-4 text-[hsl(var(--notion-icon))]" />
+          </span>
         )}
 
         {/* Title */}
-        <span className="flex-1 truncate text-sm">
+        <span className="flex-1 truncate">
           {page.title || 'Untitled'}
         </span>
 
@@ -105,7 +107,7 @@ function PageTreeItem({
               e.stopPropagation();
               onAddSubpage(page.id);
             }}
-            className="w-6 h-6 flex items-center justify-center rounded hover:bg-[hsl(var(--notion-hover))]"
+            className="w-5 h-5 flex items-center justify-center rounded hover:bg-[hsl(var(--notion-selected))]"
             title="Add subpage"
           >
             <Plus className="w-3.5 h-3.5 text-[hsl(var(--notion-icon))]" />
@@ -115,7 +117,7 @@ function PageTreeItem({
               e.stopPropagation();
               onDelete(page.id);
             }}
-            className="w-6 h-6 flex items-center justify-center rounded hover:bg-destructive/10"
+            className="w-5 h-5 flex items-center justify-center rounded hover:bg-destructive/10"
             title="Delete page"
           >
             <Trash2 className="w-3.5 h-3.5 text-[hsl(var(--notion-icon))] hover:text-destructive" />
@@ -268,7 +270,7 @@ export function PageTree({ pages, selectedPageId, onSelect, onAddPage, onDelete,
         <p className="text-sm text-muted-foreground mb-3">No pages yet</p>
         <button
           onClick={() => onAddPage()}
-          className="text-sm text-primary hover:underline"
+          className="text-sm text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground"
         >
           Create your first page
         </button>
