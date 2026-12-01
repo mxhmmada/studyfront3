@@ -9,6 +9,9 @@ const MAX_TITLE_LENGTH = 255;
 const MAX_ICON_LENGTH = 50;
 const MAX_BANNER_LENGTH = 2048;
 const MAX_BLOCKS_COUNT = 500;
+// Generous cap so long notes aren't cut off; images are stored separately
+// (see utils/imageStorage), so block content is only ever text or a short link.
+const MAX_BLOCK_CONTENT_LENGTH = 100000;
 
 function sanitizeTitle(title: string): string {
   return title.slice(0, MAX_TITLE_LENGTH);
@@ -30,7 +33,7 @@ function validateBlocks(blocks: Block[]): Block[] {
     ...block,
     id: block.id || uuidv4(),
     type: block.type || 'text',
-    content: typeof block.content === 'string' ? block.content.slice(0, 10000) : (block.content ?? ''),
+    content: typeof block.content === 'string' ? block.content.slice(0, MAX_BLOCK_CONTENT_LENGTH) : (block.content ?? ''),
   }));
 }
 
@@ -132,36 +135,77 @@ export function useDatabasePages(userId: string | undefined, workspaceId: string
     }
   }, [workspaceId, selectedPageId]);
 
-  // Debounced save to database
+  // Debounced save to database. Edits wait 500ms so typing doesn't send a
+  // request per keystroke; anything still waiting is flushed straight away when
+  // the tab is hidden or closed, or the workspace changes, so it isn't lost.
+  const pendingSaves = useRef<Map<string, Page>>(new Map());
+
+  const writePageToDb = useCallback(async (page: Page) => {
+    const { error } = await supabase
+      .from('pages')
+      .update({
+        title: sanitizeTitle(page.title),
+        icon: sanitizeIcon(page.icon),
+        banner: sanitizeBanner(page.banner || null),
+        banner_offset_y: page.bannerOffsetY ?? 0,
+        parent_id: page.parentId || null,
+        blocks: validateBlocks(page.blocks) as any,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', page.id);
+
+    if (error) {
+      toast.error('Unable to save changes. Please try again.');
+    }
+  }, []);
+
+  const flushPendingSaves = useCallback(() => {
+    debounceTimers.current.forEach(timer => clearTimeout(timer));
+    debounceTimers.current.clear();
+    const toSave = Array.from(pendingSaves.current.values());
+    pendingSaves.current.clear();
+    toSave.forEach(page => { void writePageToDb(page); });
+  }, [writePageToDb]);
+
   const savePageToDb = useCallback((page: Page) => {
     if (!userId || !workspaceId) return;
-    
-    // Clear existing timer for this page
+
     const existing = debounceTimers.current.get(page.id);
     if (existing) clearTimeout(existing);
+    pendingSaves.current.set(page.id, page);
 
-    const timer = setTimeout(async () => {
-      const { error } = await supabase
-        .from('pages')
-        .update({
-          title: sanitizeTitle(page.title),
-          icon: sanitizeIcon(page.icon),
-          banner: sanitizeBanner(page.banner || null),
-          banner_offset_y: page.bannerOffsetY ?? 0,
-          parent_id: page.parentId || null,
-          blocks: validateBlocks(page.blocks) as any,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', page.id);
-      
-      if (error) {
-        toast.error('Unable to save changes. Please try again.');
-      }
+    const timer = setTimeout(() => {
       debounceTimers.current.delete(page.id);
+      const latest = pendingSaves.current.get(page.id);
+      pendingSaves.current.delete(page.id);
+      if (latest) void writePageToDb(latest);
     }, 500);
 
     debounceTimers.current.set(page.id, timer);
-  }, [userId, workspaceId]);
+  }, [userId, workspaceId, writePageToDb]);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushPendingSaves();
+    };
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (pendingSaves.current.size === 0) return;
+      flushPendingSaves();
+      // Ask the browser to confirm leaving, giving the save time to finish.
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', flushPendingSaves);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', flushPendingSaves);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      // Workspace/user changed or the editor unmounted: save what's waiting.
+      flushPendingSaves();
+    };
+  }, [flushPendingSaves, userId, workspaceId]);
 
   const addPage = useCallback((parentId?: string, preGeneratedId?: string): Page => {
     const id = preGeneratedId || uuidv4();

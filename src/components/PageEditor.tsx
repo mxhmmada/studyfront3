@@ -6,6 +6,8 @@ import { BlockEditor, BlockEditorRef } from './BlockEditor';
 import { PageStylePanel, PageStyle } from './PageStylePanel';
 import { CoverControls } from './CoverControls';
 import { cn } from '@/lib/utils';
+import { toast } from 'sonner';
+import { uploadPageImage, useImageSrc } from '@/utils/imageStorage';
 
 interface PageEditorProps {
   page: Page;
@@ -32,6 +34,7 @@ export function PageEditor({ page, pages, onUpdatePage, onAddPage, onNavigateToP
 
   const hasIcon = page.icon && page.icon !== DEFAULT_PAGE_ICON;
   const hasCover = !!page.banner;
+  const bannerSrc = useImageSrc(page.banner);
 
   const handleTitleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     onUpdatePage({ ...page, title: e.target.value });
@@ -48,15 +51,21 @@ export function PageEditor({ page, pages, onUpdatePage, onAddPage, onNavigateToP
     onUpdatePage({ ...page, icon: emoji });
   };
 
-  const handleBannerUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleBannerUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        onUpdatePage({ ...page, banner: event.target?.result as string, bannerOffsetY: 0 });
-        setCoverOffsetY(0);
-      };
-      reader.readAsDataURL(file);
+    // Allow picking the same file again later.
+    e.target.value = '';
+    if (!file) return;
+
+    const pageAtUpload = page;
+    const toastId = toast.loading('Uploading cover...');
+    try {
+      const ref = await uploadPageImage(file);
+      onUpdatePage({ ...pageAtUpload, banner: ref, bannerOffsetY: 0 });
+      setCoverOffsetY(0);
+      toast.success('Cover updated', { id: toastId });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to upload cover. Please try again.', { id: toastId });
     }
   };
 
@@ -108,7 +117,7 @@ export function PageEditor({ page, pages, onUpdatePage, onAddPage, onNavigateToP
       {hasCover && (
         <div className="relative group">
           <img
-            src={page.banner!}
+            src={bannerSrc ?? undefined}
             alt="Page cover"
             className="w-full h-48 object-cover"
             style={{ objectPosition: `center ${50 + coverOffsetY}%` }}
@@ -129,7 +138,7 @@ export function PageEditor({ page, pages, onUpdatePage, onAddPage, onNavigateToP
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*"
+        accept="image/jpeg,image/png,image/gif,image/webp"
         onChange={handleBannerUpload}
         className="hidden"
       />

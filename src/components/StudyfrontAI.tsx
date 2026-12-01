@@ -6,6 +6,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+import { toast } from 'sonner';
 
 interface StudyfrontAIProps {
   onBack?: () => void;
@@ -14,13 +15,13 @@ interface StudyfrontAIProps {
 export function StudyfrontAI({ onBack }: StudyfrontAIProps) {
   const [message, setMessage] = useState('');
   const [attachments, setAttachments] = useState<File[]>([]);
-  const [isRecording, setIsRecording] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // The assistant isn't connected to an AI service yet. Until it is, keep the
+  // user's message where it is and say so, rather than silently clearing it.
   const handleSend = () => {
     if (!message.trim() && attachments.length === 0) return;
-    setMessage('');
-    setAttachments([]);
+    toast.info("StudyFront AI isn't available yet — it's coming soon.");
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -36,7 +37,7 @@ export function StudyfrontAI({ onBack }: StudyfrontAIProps) {
   };
 
   const toggleRecording = () => {
-    setIsRecording(!isRecording);
+    toast.info("Voice input isn't available yet — it's coming soon.");
   };
 
   return (
@@ -46,12 +47,15 @@ export function StudyfrontAI({ onBack }: StudyfrontAIProps) {
         <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-primary/20 to-primary/5 flex items-center justify-center mb-5">
           <Sparkles className="w-8 h-8 text-primary" />
         </div>
-        <h1 className="text-xl font-semibold text-foreground mb-1.5">
+        <h1 className="text-xl font-semibold text-foreground mb-1.5 flex items-center gap-2">
           StudyFront AI
+          <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary">
+            Coming soon
+          </span>
         </h1>
         <p className="text-sm text-muted-foreground text-center max-w-sm mb-8">
-          Your intelligent study assistant. Ask questions, get explanations,
-          and enhance your learning experience.
+          Your intelligent study assistant is on its way. Soon you'll be able to
+          ask questions, get explanations, and enhance your learning experience.
         </p>
 
         {/* Prompt Bar — pill-shaped, centered, constrained width */}
@@ -147,12 +151,7 @@ export function StudyfrontAI({ onBack }: StudyfrontAIProps) {
             {/* Microphone Button */}
             <button
               onClick={toggleRecording}
-              className={cn(
-                'w-8 h-8 flex items-center justify-center rounded-full transition-colors flex-shrink-0',
-                isRecording
-                  ? 'bg-destructive/10 text-destructive'
-                  : 'hover:bg-accent text-muted-foreground'
-              )}
+              className="w-8 h-8 flex items-center justify-center rounded-full transition-colors flex-shrink-0 hover:bg-accent text-muted-foreground"
             >
               <Mic className="w-4 h-4" />
             </button>
