@@ -1,3 +1,4 @@
+import type { DraggableProvidedDragHandleProps } from '@hello-pangea/dnd';
 import { useRef, useEffect, KeyboardEvent, forwardRef, useImperativeHandle, useState } from 'react';
 import { GripVertical, Trash2, Plus, Type, Heading1, Heading2, Heading3, Quote, Minus, Pencil, FileText, Image as ImageIcon, List, ListOrdered, Code } from 'lucide-react';
 import { Block, Page } from '@/types/models';
@@ -17,7 +18,7 @@ interface BlockEditorItemProps {
   onSelect?: (blockId: string, addToSelection?: boolean) => void;
   isSelected?: boolean;
   pages?: Page[];
-  dragHandleProps?: any;
+  dragHandleProps?: DraggableProvidedDragHandleProps | null;
   isDragging?: boolean;
   showPlaceholder?: boolean;
 }
@@ -51,7 +52,7 @@ export const BlockEditorItem = forwardRef<BlockEditorItemRef, BlockEditorItemPro
   isDragging,
   showPlaceholder = false,
 }, ref) => {
-  const inputRef = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const [showOptionsMenu, setShowOptionsMenu] = useState(false);
 
   const handleHandleClick = (e: React.MouseEvent) => {
@@ -324,7 +325,7 @@ export const BlockEditorItem = forwardRef<BlockEditorItemRef, BlockEditorItemPro
       </div>
       
       <textarea
-        ref={inputRef as any}
+        ref={inputRef}
         value={block.content}
         onChange={handleContentChange}
         onKeyDown={handleKeyDown}

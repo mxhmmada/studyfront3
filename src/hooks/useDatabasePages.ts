@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { Page, Block } from '@/types/models';
+import { Page, Block, TrashedPage } from '@/types/models';
+import type { Json } from '@/integrations/supabase/types';
 import { v4 as uuidv4 } from 'uuid';
 import { toast } from 'sonner';
 
@@ -47,7 +48,7 @@ interface DbPage {
   banner_offset_y: number | null;
   parent_id: string | null;
   original_parent_id: string | null;
-  blocks: any;
+  blocks: Json;
   is_deleted: boolean;
   deleted_at: string | null;
   created_at: string;
@@ -64,7 +65,7 @@ function dbToPage(row: DbPage): Page {
     bannerOffsetY: row.banner_offset_y ?? 0,
     parentId: row.parent_id,
     workspaceId: row.workspace_id,
-    blocks: (row.blocks as Block[]) || [],
+    blocks: (row.blocks as unknown as Block[]) || [],
     createdAt: new Date(row.created_at).getTime(),
     updatedAt: new Date(row.updated_at).getTime(),
   };
@@ -72,29 +73,41 @@ function dbToPage(row: DbPage): Page {
 
 export function useDatabasePages(userId: string | undefined, workspaceId: string | null) {
   const [pages, setPages] = useState<Page[]>([]);
-  const [trashedPages, setTrashedPages] = useState<Page[]>([]);
+  const [trashedPages, setTrashedPages] = useState<TrashedPage[]>([]);
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  // Only the very first load blocks the whole app; later loads (switching
+  // workspace) show a loader in the content area instead.
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+  const fetchIdRef = useRef(0);
   const debounceTimers = useRef<Map<string, NodeJS.Timeout>>(new Map());
 
   const selectedPage = pages.find(p => p.id === selectedPageId) || null;
 
   // Fetch pages from database
   const fetchPages = useCallback(async () => {
+    const fetchId = ++fetchIdRef.current;
     if (!userId || !workspaceId) {
       setPages([]);
       setTrashedPages([]);
       setLoading(false);
+      setHasLoadedOnce(true);
       return;
     }
     
     setLoading(true);
-    
+    // Clear the previous workspace's pages so they never show under this one.
+    setPages([]);
+    setTrashedPages([]);
+
     const { data, error } = await supabase
       .from('pages')
       .select('*')
       .eq('user_id', userId)
       .eq('workspace_id', workspaceId);
+
+    // A newer load started (e.g. the user switched workspace again): ignore this one.
+    if (fetchId !== fetchIdRef.current) return;
 
     if (error) {
       toast.error('Unable to load pages. Please try again.');
@@ -104,7 +117,7 @@ export function useDatabasePages(userId: string | undefined, workspaceId: string
 
     const allRows = (data || []) as DbPage[];
     const activePages = allRows.filter(r => !r.is_deleted).map(dbToPage);
-    const deleted = allRows.filter(r => r.is_deleted).map(r => ({
+    const deleted: TrashedPage[] = allRows.filter(r => r.is_deleted).map(r => ({
       ...dbToPage(r),
       deletedAt: r.deleted_at ? new Date(r.deleted_at).getTime() : Date.now(),
       originalParentId: r.original_parent_id,
@@ -122,6 +135,7 @@ export function useDatabasePages(userId: string | undefined, workspaceId: string
     }
 
     setLoading(false);
+    setHasLoadedOnce(true);
   }, [userId, workspaceId]);
 
   useEffect(() => {
@@ -149,7 +163,7 @@ export function useDatabasePages(userId: string | undefined, workspaceId: string
         banner: sanitizeBanner(page.banner || null),
         banner_offset_y: page.bannerOffsetY ?? 0,
         parent_id: page.parentId || null,
-        blocks: validateBlocks(page.blocks) as any,
+        blocks: validateBlocks(page.blocks) as unknown as Json,
         updated_at: new Date().toISOString(),
       })
       .eq('id', page.id);
@@ -237,7 +251,7 @@ export function useDatabasePages(userId: string | undefined, workspaceId: string
       title: '',
       icon: null,
       parent_id: parentId || null,
-      blocks: newPage.blocks as any,
+      blocks: newPage.blocks as unknown as Json,
     }).then(({ error }) => {
       if (error) {
         toast.error('Unable to create page. Please try again.');
@@ -313,41 +327,88 @@ export function useDatabasePages(userId: string | undefined, workspaceId: string
     }
   }, [pages, selectedPageId, savePageToDb]);
 
-  const restorePage = useCallback((pageId: string) => {
-    const page = trashedPages.find(p => p.id === pageId);
-    if (!page) return;
-
-    const parentExists = pages.some(p => p.id === (page as any).originalParentId);
-    const restoredPage: Page = {
-      ...page,
-      parentId: parentExists ? (page as any).originalParentId : null,
-      updatedAt: Date.now(),
-    };
-
-    setTrashedPages(prev => prev.filter(p => p.id !== pageId));
-    setPages(prev => [...prev, restoredPage]);
-    setSelectedPageId(pageId);
-
-    supabase.from('pages').update({
-      is_deleted: false,
-      deleted_at: null,
-      parent_id: restoredPage.parentId || null,
-      original_parent_id: null,
-    }).eq('id', pageId).then(({ error }) => {
-      if (error) {
-        toast.error('Unable to restore page. Please try again.');
+  // Trashed pages that were deleted along with `rootId` (its subpages, their
+  // subpages, ...), found through the parent each one had before deletion.
+  const getTrashedDescendantIds = useCallback((rootId: string): string[] => {
+    const result: string[] = [];
+    const queue = [rootId];
+    while (queue.length > 0) {
+      const id = queue.shift()!;
+      for (const p of trashedPages) {
+        if (p.originalParentId === id && !result.includes(p.id) && p.id !== rootId) {
+          result.push(p.id);
+          queue.push(p.id);
+        }
       }
-    });
-  }, [trashedPages, pages]);
+    }
+    return result;
+  }, [trashedPages]);
+
+  /** Restores a page (and its trashed subpages). Returns how many pages came back. */
+  const restorePage = useCallback((pageId: string): number => {
+    const page = trashedPages.find(p => p.id === pageId);
+    if (!page) return 0;
+
+    // Restore the page together with the subpages that were deleted with it.
+    const descendantIds = getTrashedDescendantIds(pageId);
+    const parentPage = pages.find(p => p.id === page.originalParentId);
+    const now = Date.now();
+
+    const restoredRoot: Page = {
+      ...page,
+      parentId: parentPage ? parentPage.id : null,
+      updatedAt: now,
+    };
+    const restoredDescendants: Page[] = trashedPages
+      .filter(p => descendantIds.includes(p.id))
+      .map(p => ({ ...p, parentId: p.originalParentId ?? null, updatedAt: now }));
+    const restored = [restoredRoot, ...restoredDescendants];
+    const restoredIds = restored.map(p => p.id);
+
+    // Put the link back on the parent page (it was removed when the page was deleted).
+    let updatedParent: Page | null = null;
+    if (parentPage && !parentPage.blocks.some(b => b.type === 'page' && b.content === pageId)) {
+      updatedParent = {
+        ...parentPage,
+        blocks: [...parentPage.blocks, { id: uuidv4(), type: 'page', content: pageId }],
+        updatedAt: now,
+      };
+    }
+
+    setTrashedPages(prev => prev.filter(p => !restoredIds.includes(p.id)));
+    setPages(prev => [
+      ...prev.map(p => (updatedParent && p.id === updatedParent.id ? updatedParent : p)),
+      ...restored,
+    ]);
+    setSelectedPageId(pageId);
+    if (updatedParent) savePageToDb(updatedParent);
+
+    for (const p of restored) {
+      supabase.from('pages').update({
+        is_deleted: false,
+        deleted_at: null,
+        parent_id: p.parentId || null,
+        original_parent_id: null,
+      }).eq('id', p.id).then(({ error }) => {
+        if (error) {
+          toast.error('Unable to restore page. Please try again.');
+        }
+      });
+    }
+    return restored.length;
+  }, [trashedPages, pages, getTrashedDescendantIds, savePageToDb]);
 
   const permanentlyDeletePage = useCallback((pageId: string) => {
-    setTrashedPages(prev => prev.filter(p => p.id !== pageId));
-    supabase.from('pages').delete().eq('id', pageId).then(({ error }) => {
+    // Delete the subpages that were trashed with it too, so they aren't left
+    // stranded in the trash without their parent.
+    const idsToDelete = [pageId, ...getTrashedDescendantIds(pageId)];
+    setTrashedPages(prev => prev.filter(p => !idsToDelete.includes(p.id)));
+    supabase.from('pages').delete().in('id', idsToDelete).then(({ error }) => {
       if (error) {
         toast.error('Unable to permanently delete page. Please try again.');
       }
     });
-  }, []);
+  }, [getTrashedDescendantIds]);
 
   const movePage = useCallback((pageId: string, newParentId: string | null) => {
     const getAllDescendantIds = (id: string): string[] => {
@@ -380,7 +441,8 @@ export function useDatabasePages(userId: string | undefined, workspaceId: string
     trashedPages,
     selectedPage,
     selectedPageId,
-    isLoaded: !loading,
+    isLoaded: hasLoadedOnce,
+    isLoadingPages: loading,
     addPage,
     updatePage,
     deletePage,

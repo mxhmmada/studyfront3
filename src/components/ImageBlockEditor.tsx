@@ -115,18 +115,22 @@ export function ImageBlockEditor({ block, onUpdate, onDelete }: ImageBlockEditor
     const startX = e.clientX;
     const startY = e.clientY;
     const startOffset = { ...cropOffset };
+    // Track the latest position here: `cropOffset` in this closure is the
+    // value from when the drag started, so saving it would undo the drag.
+    let latestOffset = startOffset;
 
     const handleMouseMove = (moveE: MouseEvent) => {
       const deltaX = moveE.clientX - startX;
       const deltaY = moveE.clientY - startY;
-      setCropOffset({
+      latestOffset = {
         x: Math.max(-50, Math.min(50, startOffset.x + deltaX * 0.2)),
         y: Math.max(-50, Math.min(50, startOffset.y + deltaY * 0.2)),
-      });
+      };
+      setCropOffset(latestOffset);
     };
 
     const handleMouseUp = () => {
-      saveMetadata({ cropOffset });
+      saveMetadata({ cropOffset: latestOffset });
       document.removeEventListener('mousemove', handleMouseMove);
       document.removeEventListener('mouseup', handleMouseUp);
     };
@@ -141,17 +145,20 @@ export function ImageBlockEditor({ block, onUpdate, onDelete }: ImageBlockEditor
     e.stopPropagation();
     const startX = e.clientX;
     const startWidth = containerRef.current?.offsetWidth || 400;
+    // Track the latest width here: `imageWidth` in this closure is the value
+    // from when the drag started, so saving it would undo the resize.
+    let latestWidth: number | null = null;
 
     const handleMouseMove = (moveE: MouseEvent) => {
       const deltaX = direction === 'right' 
         ? moveE.clientX - startX 
         : startX - moveE.clientX;
-      const newWidth = Math.max(100, Math.min(800, startWidth + deltaX));
-      setImageWidth(newWidth);
+      latestWidth = Math.max(100, Math.min(800, startWidth + deltaX));
+      setImageWidth(latestWidth);
     };
 
     const handleMouseUp = () => {
-      if (imageWidth) saveMetadata({ width: imageWidth });
+      if (latestWidth) saveMetadata({ width: latestWidth });
       setIsResizing(false);
       document.removeEventListener('mousemove', handleMouseMove);
       document.removeEventListener('mouseup', handleMouseUp);
@@ -166,17 +173,20 @@ export function ImageBlockEditor({ block, onUpdate, onDelete }: ImageBlockEditor
     setIsCropping(false);
     saveMetadata({ cropOffset });
   };
+  // Always the latest exitCropMode, so the listeners below save the current block.
+  const exitCropModeRef = useRef(exitCropMode);
+  exitCropModeRef.current = exitCropMode;
 
   useEffect(() => {
     if (!isCropping) return;
     
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') exitCropMode();
+      if (e.key === 'Escape') exitCropModeRef.current();
     };
     
     const handleClickOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        exitCropMode();
+        exitCropModeRef.current();
       }
     };
 
@@ -186,7 +196,7 @@ export function ImageBlockEditor({ block, onUpdate, onDelete }: ImageBlockEditor
       document.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, [isCropping, cropOffset]);
+  }, [isCropping]);
 
   if (isUploading) {
     return (

@@ -104,7 +104,7 @@ export function TabBar({ tabs, activeTabId, onSwitchTab, onCloseTab, onAddTab, o
       <button
         onClick={onAddTab}
         className="p-2 rounded hover:bg-background/50 text-muted-foreground hover:text-foreground transition-colors shrink-0 ml-0.5"
-        title="New tab (Ctrl+T)"
+        title="New tab (Alt+T)"
       >
         <Plus className="w-4 h-4" />
       </button>

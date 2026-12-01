@@ -15,6 +15,9 @@ export function useAuth() {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  // True after the user opens a password-reset link: they're signed in, but
+  // must choose a new password before using the app.
+  const [passwordRecovery, setPasswordRecovery] = useState(false);
 
   // Fetch profile for a user
   const fetchProfile = useCallback(async (userId: string) => {
@@ -47,6 +50,11 @@ export function useAuth() {
     // Set up auth state listener FIRST
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, newSession) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          setPasswordRecovery(true);
+        } else if (event === 'SIGNED_OUT') {
+          setPasswordRecovery(false);
+        }
         setSession(newSession);
         setUser(newSession?.user ?? null);
         
@@ -92,6 +100,19 @@ export function useAuth() {
     return { data, error };
   }, []);
 
+  const requestPasswordReset = useCallback(async (email: string) => {
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: window.location.origin,
+    });
+    return { error };
+  }, []);
+
+  const updatePassword = useCallback(async (password: string) => {
+    const { error } = await supabase.auth.updateUser({ password });
+    if (!error) setPasswordRecovery(false);
+    return { error };
+  }, []);
+
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();
     setUser(null);
@@ -107,6 +128,9 @@ export function useAuth() {
     signUp,
     signIn,
     signOut,
+    requestPasswordReset,
+    updatePassword,
+    passwordRecovery,
     isAuthenticated: !!session,
   };
 }
