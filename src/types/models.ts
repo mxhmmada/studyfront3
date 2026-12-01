@@ -1,9 +1,21 @@
+/**
+ * A block of page content, stored in the format of the editor (BlockNote).
+ * Kept loose on purpose: the editor owns the exact shape of props/content.
+ */
 export interface Block {
+  id: string;
+  type: string;
+  props?: Record<string, unknown>;
+  content?: unknown;
+  children?: Block[];
+}
+
+/** The block format used before the Notion-style editor. Only read when migrating. */
+export interface LegacyBlock {
   id: string;
   type: 'text' | 'image' | 'heading1' | 'heading2' | 'heading3' | 'quote' | 'divider' | 'page';
   content: string;
-  metadata?: string; // JSON string for type-specific data (e.g., image crop/resize)
-  // For page blocks, content stores the linked page ID
+  metadata?: string;
 }
 
 export interface Page {
@@ -11,7 +23,7 @@ export interface Page {
   title: string;
   icon: string;
   banner?: string | null;
-  bannerOffsetY?: number; // Cover vertical offset for repositioning
+  bannerOffsetY?: number; // Cover vertical position, 0-100 (%)
   parentId?: string | null;
   workspaceId?: string; // Workspace this page belongs to
   blocks: Block[];

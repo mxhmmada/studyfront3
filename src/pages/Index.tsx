@@ -18,6 +18,8 @@ import { useTheme } from '@/hooks/useTheme';
 import { SidebarTab } from '@/types/tabs';
 import { Page } from '@/types/models';
 import { v4 as uuidv4 } from 'uuid';
+import { appendPageLink, removePageLinks } from '@/lib/blocks';
+import { toast } from 'sonner';
 
 const Index = () => {
   const {
@@ -151,6 +153,25 @@ const Index = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  // Opening a copied page link (?page=<id>) shows that page once everything has loaded.
+  const deepLinkHandled = useRef(false);
+  useEffect(() => {
+    if (deepLinkHandled.current || !isLoaded || !tabsLoaded || isLoadingPages) return;
+    deepLinkHandled.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('page');
+    if (!id) return;
+    params.delete('page');
+    const rest = params.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`);
+    const target = pages.find(p => p.id === id);
+    if (target) {
+      loadPageInActiveTab(effectiveWorkspaceId, target.id, target.title || 'Untitled', target.icon || '');
+    } else {
+      toast.error("That page isn't in this workspace, or it was deleted.");
+    }
+  }, [isLoaded, tabsLoaded, isLoadingPages, pages, loadPageInActiveTab, effectiveWorkspaceId]);
+
   // Auth loading
   if (authLoading) {
     return (
@@ -181,18 +202,51 @@ const Index = () => {
 
   // When a page is selected from sidebar → load in active tab (NOT a new tab)
   const handleSelectPage = (id: string) => {
+    // The page may have been created a moment ago (e.g. "/page" in the editor)
+    // and not be in `pages` yet; open it anyway.
     const page = pages.find(p => p.id === id);
-    if (page) {
-      // Check if this page is already open in any tab → focus that tab
-      const existingTab = tabs.find(t => t.type === 'page' && t.selectedPageId === id);
-      if (existingTab) {
-        switchTab(existingTab.id);
-      } else {
-        // Load page in current active tab
-        loadPageInActiveTab(effectiveWorkspaceId, id, page.title || 'Untitled', page.icon || '');
-      }
+    const existingTab = tabs.find(t => t.type === 'page' && t.selectedPageId === id);
+    if (existingTab) {
+      switchTab(existingTab.id);
+    } else {
+      loadPageInActiveTab(effectiveWorkspaceId, id, page?.title || 'Untitled', page?.icon || '');
     }
     selectPage(id);
+  };
+
+  const handleDuplicatePage = (pageId: string) => {
+    const source = pages.find(p => p.id === pageId);
+    if (!source) return;
+    const copy = addPage(source.parentId || undefined);
+    updatePage({
+      ...copy,
+      title: source.title ? `${source.title} (1)` : '',
+      icon: source.icon,
+      banner: source.banner,
+      bannerOffsetY: source.bannerOffsetY,
+      blocks: source.blocks,
+    });
+    const parent = source.parentId ? pages.find(p => p.id === source.parentId) : null;
+    if (parent) updatePage({ ...parent, blocks: appendPageLink(parent.blocks, copy.id) });
+    loadPageInActiveTab(effectiveWorkspaceId, copy.id, copy.title || 'Untitled', source.icon || '');
+  };
+
+  // Moving a page also moves its link from the old parent page to the new one, as in Notion.
+  const handleMovePageTo = (pageId: string, parentId: string | null) => {
+    const moving = pages.find(p => p.id === pageId);
+    if (!moving || moving.parentId === parentId) return;
+    const oldParent = moving.parentId ? pages.find(p => p.id === moving.parentId) : null;
+    if (oldParent) updatePage({ ...oldParent, blocks: removePageLinks(oldParent.blocks, [pageId]) });
+    const newParent = parentId ? pages.find(p => p.id === parentId) : null;
+    if (newParent) updatePage({ ...newParent, blocks: appendPageLink(newParent.blocks, pageId) });
+    movePage(pageId, parentId);
+  };
+
+  const handleDeleteOpenPage = (pageId: string) => {
+    deletePage(pageId);
+    // Leave the deleted page: show the home screen in this tab.
+    updateTab(activeTabId, { type: 'section', subSection: 'overview', selectedPageId: null, label: 'Home', icon: '' });
+    toast.success('Moved to Trash');
   };
 
   const handleWorkspaceChange = (workspaceId: string) => {
@@ -221,10 +275,9 @@ const Index = () => {
     // Insert a page block referencing the child into the parent
     const parentPage = pages.find(p => p.id === parentId);
     if (parentPage) {
-      const pageBlock = { id: uuidv4(), type: 'page' as const, content: childId };
       updatePage({
         ...parentPage,
-        blocks: [...parentPage.blocks, pageBlock],
+        blocks: appendPageLink(parentPage.blocks, childId),
       });
     }
 
@@ -303,9 +356,14 @@ const Index = () => {
           <PageEditor
             page={page}
             pages={pages}
+            isDarkMode={isDarkMode}
+            editorName={profile?.name ?? null}
             onUpdatePage={handleUpdatePage}
             onAddPage={(parentId) => addPage(parentId)}
             onNavigateToPage={handleSelectPage}
+            onDuplicatePage={handleDuplicatePage}
+            onMovePage={handleMovePageTo}
+            onDeletePage={handleDeleteOpenPage}
           />
         );
       }
@@ -335,9 +393,14 @@ const Index = () => {
         <PageEditor
           page={selectedPage}
           pages={pages}
+          isDarkMode={isDarkMode}
+          editorName={profile?.name ?? null}
           onUpdatePage={handleUpdatePage}
           onAddPage={(parentId) => addPage(parentId)}
           onNavigateToPage={handleSelectPage}
+          onDuplicatePage={handleDuplicatePage}
+          onMovePage={handleMovePageTo}
+          onDeletePage={handleDeleteOpenPage}
         />
       );
     }
@@ -361,7 +424,7 @@ const Index = () => {
           }
         }}
         onDeletePage={deletePage}
-        onMovePage={movePage}
+        onMovePage={handleMovePageTo}
         isCollapsed={sidebarCollapsed}
         onToggleCollapsed={() => setSidebarCollapsed(!sidebarCollapsed)}
         onOpenSearch={() => setSearchOpen(true)}

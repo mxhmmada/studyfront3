@@ -1,0 +1,366 @@
+/*
+ * Notion look for the page editor (BlockNote underneath).
+ * Sizes follow Notion: 16px body text with 1.5 line height, H1/H2/H3 at
+ * 1.875em / 1.5em / 1.25em, 3px vertical padding per block.
+ */
+
+.notion-page {
+  --notion-text-size: 16px;
+  --notion-font: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", Helvetica,
+    "Apple Color Emoji", Arial, sans-serif, "Segoe UI Emoji", "Segoe UI Symbol";
+  font-family: var(--notion-font);
+}
+.notion-page[data-font="serif"] {
+  --notion-font: Lyon-Text, Georgia, ui-serif, serif;
+}
+.notion-page[data-font="mono"] {
+  --notion-font: iawriter-mono, Nitti, Menlo, Courier, monospace;
+}
+.notion-page[data-small-text="true"] {
+  --notion-text-size: 14px;
+}
+
+/* Editor surface */
+.notion-editor.bn-container {
+  --bn-font-family: var(--notion-font);
+  --bn-colors-editor-background: transparent;
+  --bn-colors-editor-text: hsl(var(--foreground));
+  --bn-colors-menu-background: hsl(var(--popover));
+  --bn-colors-menu-text: hsl(var(--popover-foreground));
+  --bn-colors-hovered-background: hsl(var(--notion-hover));
+  --bn-colors-hovered-text: hsl(var(--foreground));
+  --bn-colors-selected-background: hsl(var(--notion-selected));
+  --bn-colors-selected-text: hsl(var(--foreground));
+  --bn-colors-side-menu: hsl(var(--notion-icon));
+  --bn-colors-border: hsl(var(--border));
+  --bn-border-radius-small: 4px;
+  --bn-border-radius-medium: 6px;
+  --bn-border-radius-large: 8px;
+  font-family: var(--notion-font);
+}
+.notion-editor .bn-editor {
+  padding-inline: 0;
+  background: transparent;
+  color: hsl(var(--foreground));
+  font-size: var(--notion-text-size);
+  font-family: var(--notion-font);
+}
+/* Empty space under the content: clicking it lands at the end, like Notion. */
+.notion-editor .bn-editor {
+  padding-bottom: 30vh;
+}
+
+.notion-editor .bn-block-outer {
+  line-height: 1.5;
+}
+/* Notion stacks blocks in a flex column, so the 1px block margins add up
+   (24px line + 3px padding top and bottom + 1px margin each side = 32px per line). */
+.notion-editor .bn-block-group {
+  display: flex;
+  flex-direction: column;
+}
+.notion-editor .bn-block-content {
+  padding: 3px 2px;
+  margin: 1px 0;
+}
+
+/* Headings */
+.notion-editor [data-content-type="heading"] {
+  font-weight: 600;
+  line-height: 1.3;
+}
+.notion-editor .bn-block-content[data-content-type="heading"]:not([data-level]),
+.notion-editor .bn-block-content[data-content-type="heading"][data-level="1"] {
+  --level: 1.875em;
+  padding: 3px 2px;
+  margin-top: 2em;
+  margin-bottom: 4px;
+}
+.notion-editor .bn-block-content[data-content-type="heading"][data-level="2"] {
+  --level: 1.5em;
+  padding: 3px 2px;
+  margin-top: 1.4em;
+  margin-bottom: 1px;
+}
+.notion-editor .bn-block-content[data-content-type="heading"][data-level="3"] {
+  --level: 1.25em;
+  padding: 3px 2px;
+  margin-top: 1em;
+  margin-bottom: 1px;
+}
+/* Notion's placeholders say which heading it is. */
+.notion-editor .bn-block-content[data-content-type="heading"]:not([data-level]):has(.ProseMirror-trailingBreak:only-child)::after,
+.notion-editor .bn-block-content[data-content-type="heading"][data-level="1"]:has(.ProseMirror-trailingBreak:only-child)::after {
+  content: "Heading 1";
+}
+.notion-editor .bn-block-content[data-content-type="heading"][data-level="2"]:has(.ProseMirror-trailingBreak:only-child)::after {
+  content: "Heading 2";
+}
+.notion-editor .bn-block-content[data-content-type="heading"][data-level="3"]:has(.ProseMirror-trailingBreak:only-child)::after {
+  content: "Heading 3";
+}
+.notion-editor .bn-block-content:has(.ProseMirror-trailingBreak:only-child)::after {
+  color: hsl(var(--foreground) / 0.35);
+}
+
+/* Quote: thick bar in the text colour, larger text */
+.notion-editor [data-content-type="quote"] blockquote {
+  color: inherit;
+  border-left: 3px solid currentColor;
+  padding-left: 14px;
+  font-size: 1.2em;
+}
+
+/* Divider */
+/* Divider: a 13px-tall block with a hairline through the middle */
+.notion-editor .bn-block-content[data-content-type="divider"] {
+  padding: 0 2px;
+}
+.notion-editor [data-content-type="divider"] hr {
+  border: none;
+  border-top: 1px solid hsl(var(--foreground) / 0.16);
+  margin: 6px 0;
+}
+
+/* Code block: light panel, not a dark terminal */
+.notion-editor .bn-block-content[data-content-type="codeBlock"] {
+  background-color: hsl(var(--notion-hover));
+  color: hsl(var(--foreground));
+  border-radius: 4px;
+  padding: 0;
+  margin: 4px 0;
+}
+.notion-editor .bn-block-content[data-content-type="codeBlock"] > pre {
+  padding: 34px 16px 32px 32px;
+  font-size: 85%;
+  line-height: 1.5;
+  font-family: "SFMono-Regular", Menlo, Consolas, "PT Mono", "Liberation Mono", Courier, monospace;
+}
+.notion-editor .bn-block-content[data-content-type="codeBlock"] select {
+  color: hsl(var(--muted-foreground));
+}
+
+/* Inline code: Notion's red on grey */
+.notion-editor .bn-inline-content code {
+  font-family: "SFMono-Regular", Menlo, Consolas, "PT Mono", "Liberation Mono", Courier, monospace;
+  font-size: 85%;
+  color: #eb5757;
+  background: hsl(var(--foreground) / 0.08);
+  border-radius: 4px;
+  padding: 0.2em 0.4em;
+}
+
+/* Links: text colour with a soft underline */
+.notion-editor .bn-inline-content a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: hsl(var(--foreground) / 0.35);
+  text-underline-offset: 2px;
+}
+.notion-editor .bn-inline-content a:hover {
+  text-decoration-color: hsl(var(--foreground) / 0.7);
+}
+
+/* To-do: checked items go grey and struck through */
+.notion-editor [data-content-type="checkListItem"][data-checked="true"] .bn-inline-content {
+  color: hsl(var(--foreground) / 0.45);
+  text-decoration: line-through;
+  text-decoration-color: hsl(var(--foreground) / 0.3);
+}
+.notion-editor [data-content-type="checkListItem"] input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: #2383e2;
+  cursor: pointer;
+}
+
+/* Callout */
+.notion-callout {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  padding: 16px 16px 16px 12px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+}
+.notion-editor .bn-block-content[data-content-type="callout"] {
+  padding: 0;
+  margin: 4px 0;
+}
+.notion-editor .bn-block-content[data-content-type="callout"][data-background-color="default"] .notion-callout {
+  border-color: hsl(var(--foreground) / 0.12);
+}
+.notion-callout-icon {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  font-size: 1.2em;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  cursor: pointer;
+  user-select: none;
+}
+.notion-callout-icon:hover {
+  background: hsl(var(--foreground) / 0.08);
+}
+.notion-callout-content {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Link to page */
+.notion-page-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 3px 2px;
+  margin: -3px -2px;
+  border-radius: 4px;
+  cursor: pointer;
+  user-select: none;
+  line-height: 1.5;
+}
+.notion-page-link:hover {
+  background: hsl(var(--notion-hover));
+}
+.notion-page-link-icon {
+  width: 22px;
+  display: flex;
+  justify-content: center;
+  font-size: 1.1em;
+  color: hsl(var(--notion-icon));
+}
+.notion-page-link-title {
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: hsl(var(--foreground) / 0.25);
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+.notion-page-link-missing {
+  color: hsl(var(--muted-foreground));
+  font-weight: 400;
+}
+.notion-link-picker {
+  width: 100%;
+  max-width: 360px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 6px;
+  background: hsl(var(--popover));
+  box-shadow: 0 4px 12px rgb(15 15 15 / 0.08);
+}
+
+/* Side handles (+ and ⋮⋮) sit in the left margin, light grey */
+.notion-editor .bn-side-menu .mantine-UnstyledButton-root,
+.notion-editor .bn-side-menu button {
+  color: hsl(var(--notion-icon));
+}
+
+/* Menus and toolbars: Notion's soft shadow and small radius */
+.bn-container .bn-toolbar,
+.bn-container .bn-menu-dropdown,
+.notion-menu {
+  border-radius: 6px;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--popover));
+  color: hsl(var(--popover-foreground));
+  box-shadow:
+    0 0 0 1px rgb(15 15 15 / 0.03),
+    0 3px 6px rgb(15 15 15 / 0.08),
+    0 9px 24px rgb(15 15 15 / 0.12);
+}
+.bn-container .bn-menu-dropdown .bn-menu-item {
+  font-size: 14px;
+  min-height: 28px;
+}
+.notion-menu-tile {
+  width: 46px;
+  height: 46px;
+  margin: -4px 0;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  border: 1px solid hsl(var(--foreground) / 0.12);
+  background: hsl(var(--background));
+  color: hsl(var(--foreground) / 0.75);
+  transform: scale(0.78);
+}
+.notion-color-swatch {
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+  font-weight: 500;
+  font-size: 16px;
+}
+.notion-menu-page {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.notion-move-to {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+/* The dark theme of BlockNote's own menus follows the app */
+.dark .bn-container .bn-toolbar,
+.dark .bn-container .bn-menu-dropdown,
+.dark .notion-menu {
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.06),
+    0 3px 6px rgb(0 0 0 / 0.3),
+    0 9px 24px rgb(0 0 0 / 0.4);
+}
+
+.notion-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.notion-menu-row svg {
+  color: hsl(var(--notion-icon));
+  flex-shrink: 0;
+}
+.notion-menu-shortcut {
+  margin-left: 16px;
+  font-size: 12px;
+  color: hsl(var(--muted-foreground));
+}
+
+/* Notion's placeholders are upright, not italic */
+.notion-editor .bn-block-content::after {
+  font-style: normal;
+}
+
+/* To-do: 24px checkbox column and a 2px gap, so text starts 28px in (as in Notion) */
+.notion-editor [data-content-type="checkListItem"] > div[contenteditable="false"] {
+  width: 24px;
+  min-width: 24px;
+  margin-right: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+}
+.notion-editor [data-content-type="checkListItem"] > div[contenteditable="false"] input {
+  margin: 0;
+}
+
+/* Notion doesn't draw a guide line beside nested blocks */
+.notion-editor .bn-block-outer::before {
+  display: none !important;
+}
+.notion-editor .bn-block-group .bn-block-group {
+  border-left: none !important;
+}

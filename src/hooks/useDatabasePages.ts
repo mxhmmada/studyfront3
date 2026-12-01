@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Page, Block, TrashedPage } from '@/types/models';
 import type { Json } from '@/integrations/supabase/types';
+import { appendPageLink, hasPageLink, newPageBlocks, normalizeBlocks, removePageLinks } from '@/lib/blocks';
 import { v4 as uuidv4 } from 'uuid';
 import { toast } from 'sonner';
 
@@ -9,10 +10,8 @@ import { toast } from 'sonner';
 const MAX_TITLE_LENGTH = 255;
 const MAX_ICON_LENGTH = 50;
 const MAX_BANNER_LENGTH = 2048;
-const MAX_BLOCKS_COUNT = 500;
-// Generous cap so long notes aren't cut off; images are stored separately
-// (see utils/imageStorage), so block content is only ever text or a short link.
-const MAX_BLOCK_CONTENT_LENGTH = 100000;
+// Generous cap on top-level blocks per page, as a guard against runaway data.
+const MAX_BLOCKS_COUNT = 5000;
 
 function sanitizeTitle(title: string): string {
   return title.slice(0, MAX_TITLE_LENGTH);
@@ -30,12 +29,7 @@ function sanitizeBanner(banner: string | null): string | null {
 
 function validateBlocks(blocks: Block[]): Block[] {
   if (!Array.isArray(blocks)) return [];
-  return blocks.slice(0, MAX_BLOCKS_COUNT).map(block => ({
-    ...block,
-    id: block.id || uuidv4(),
-    type: block.type || 'text',
-    content: typeof block.content === 'string' ? block.content.slice(0, MAX_BLOCK_CONTENT_LENGTH) : (block.content ?? ''),
-  }));
+  return blocks.slice(0, MAX_BLOCKS_COUNT).map(block => ({ ...block, id: block.id || uuidv4() }));
 }
 
 interface DbPage {
@@ -65,7 +59,7 @@ function dbToPage(row: DbPage): Page {
     bannerOffsetY: row.banner_offset_y ?? 0,
     parentId: row.parent_id,
     workspaceId: row.workspace_id,
-    blocks: (row.blocks as unknown as Block[]) || [],
+    blocks: normalizeBlocks(row.blocks),
     createdAt: new Date(row.created_at).getTime(),
     updatedAt: new Date(row.updated_at).getTime(),
   };
@@ -234,7 +228,7 @@ export function useDatabasePages(userId: string | undefined, workspaceId: string
       bannerOffsetY: 0,
       parentId: parentId || null,
       workspaceId: workspaceId!,
-      blocks: [{ id: uuidv4(), type: 'text', content: '' }],
+      blocks: newPageBlocks(),
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
@@ -295,7 +289,7 @@ export function useDatabasePages(userId: string | undefined, workspaceId: string
       const remaining = prev.filter(p => !idsToDelete.includes(p.id));
       const cleaned = remaining.map(p => ({
         ...p,
-        blocks: p.blocks.filter(b => b.type !== 'page' || !idsToDelete.includes(b.content)),
+        blocks: removePageLinks(p.blocks, idsToDelete),
       }));
       if (idsToDelete.includes(selectedPageId || '')) {
         setSelectedPageId(cleaned[0]?.id || null);
@@ -318,11 +312,11 @@ export function useDatabasePages(userId: string | undefined, workspaceId: string
     }
 
     // Clean parent page blocks
-    const parentPage = pages.find(p => p.blocks.some(b => b.type === 'page' && idsToDelete.includes(b.content)));
+    const parentPage = pages.find(p => !idsToDelete.includes(p.id) && idsToDelete.some(id => hasPageLink(p.blocks, id)));
     if (parentPage) {
       savePageToDb({
         ...parentPage,
-        blocks: parentPage.blocks.filter(b => b.type !== 'page' || !idsToDelete.includes(b.content)),
+        blocks: removePageLinks(parentPage.blocks, idsToDelete),
       });
     }
   }, [pages, selectedPageId, savePageToDb]);
@@ -367,10 +361,10 @@ export function useDatabasePages(userId: string | undefined, workspaceId: string
 
     // Put the link back on the parent page (it was removed when the page was deleted).
     let updatedParent: Page | null = null;
-    if (parentPage && !parentPage.blocks.some(b => b.type === 'page' && b.content === pageId)) {
+    if (parentPage && !hasPageLink(parentPage.blocks, pageId)) {
       updatedParent = {
         ...parentPage,
-        blocks: [...parentPage.blocks, { id: uuidv4(), type: 'page', content: pageId }],
+        blocks: appendPageLink(parentPage.blocks, pageId),
         updatedAt: now,
       };
     }

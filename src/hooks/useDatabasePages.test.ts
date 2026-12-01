@@ -38,6 +38,7 @@ vi.mock('@/integrations/supabase/client', () => {
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
 import { useDatabasePages } from './useDatabasePages';
+import { hasPageLink } from '@/lib/blocks';
 
 function row(id: string, opts: { deleted?: boolean; parent?: string | null; originalParent?: string | null; blocks?: unknown[] } = {}) {
   return {
@@ -87,7 +88,7 @@ describe('useDatabasePages trash handling', () => {
     expect(result.current.pages.find(p => p.id === 'A')?.parentId).toBe('P');
     expect(result.current.pages.find(p => p.id === 'B')?.parentId).toBe('A');
     const parent = result.current.pages.find(p => p.id === 'P')!;
-    expect(parent.blocks.some(b => b.type === 'page' && b.content === 'A')).toBe(true);
+    expect(hasPageLink(parent.blocks, 'A')).toBe(true);
   });
 
   it('permanently deletes a page together with its trashed subpages', async () => {

@@ -55,7 +55,7 @@ export async function uploadPageImage(file: File): Promise<string> {
   return `${STORAGE_REF_PREFIX}${path}`;
 }
 
-async function getSignedUrl(ref: string): Promise<string | null> {
+export async function resolveImageUrl(ref: string): Promise<string | null> {
   const cached = signedUrlCache.get(ref);
   // Refresh a few minutes before the URL actually expires.
   if (cached && cached.expiresAt - 5 * 60 * 1000 > Date.now()) return cached.url;
@@ -92,7 +92,7 @@ export function useImageSrc(value: string | null | undefined): string | null {
       return;
     }
     let cancelled = false;
-    getSignedUrl(value).then(url => {
+    resolveImageUrl(value).then(url => {
       if (!cancelled) setResolved(url);
     });
     return () => {

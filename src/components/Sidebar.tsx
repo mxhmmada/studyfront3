@@ -17,8 +17,7 @@ import { DbWorkspace } from '@/hooks/useWorkspaces';
 import { Profile } from '@/hooks/useAuth';
 import { SidebarTab } from '@/types/tabs';
 import { PageTree } from './PageTree';
-import { AccountMenu, Avatar } from './AccountMenu';
-import { workspaceEmoji } from '@/lib/workspace';
+import { AccountMenu } from './AccountMenu';
 import { cn } from '@/lib/utils';
 import {
   Tooltip,
@@ -138,10 +137,6 @@ export function Sidebar({
         <IconButton label="Search (Ctrl+K)" onClick={onOpenSearch}>
           <Search className="w-4 h-4" />
         </IconButton>
-        <div className="flex-1" />
-        <button onClick={onToggleCollapsed} aria-label="Expand sidebar" className="rounded-md p-1 hover:bg-[hsl(var(--notion-hover))]">
-          <Avatar profile={profile} />
-        </button>
       </nav>
     );
   }
@@ -203,27 +198,7 @@ export function Sidebar({
       {/* Panel for the selected tab */}
       <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pb-2">
         {activeTab === 'notes' && (
-          <div className="px-2">
-            <SectionLabel
-              action={
-                <button
-                  onClick={() => onAddPage()}
-                  className="w-5 h-5 flex items-center justify-center rounded text-[hsl(var(--notion-icon))] hover:bg-[hsl(var(--notion-hover))] hover:text-foreground"
-                  aria-label="New page"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-              }
-            >
-              {currentWorkspace ? (
-                <span className="flex items-center gap-1.5">
-                  <span className="text-sm leading-none">{workspaceEmoji(currentWorkspace)}</span>
-                  {currentWorkspace.name}
-                </span>
-              ) : (
-                'Pages'
-              )}
-            </SectionLabel>
+          <div className="px-2 pt-1">
             <PageTree
               pages={pages}
               selectedPageId={selectedPageId}

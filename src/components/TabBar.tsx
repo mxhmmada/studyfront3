@@ -77,7 +77,8 @@ export function TabBar({ tabs, activeTabId, onSwitchTab, onCloseTab, onAddTab, o
           onDragOver={(e) => handleDragOver(e, index)}
           onDragEnd={handleDragEnd}
           className={cn(
-            "relative",
+            // Every tab is the same width; when there are many, they all shrink equally.
+            "relative flex-[0_1_200px] min-w-[96px]",
             dragIndex === index && "opacity-40",
             dragOverIndex === index && dragIndex !== null && "before:absolute before:left-0 before:top-1 before:bottom-1 before:w-0.5 before:bg-primary before:rounded-full"
           )}
@@ -94,7 +95,7 @@ export function TabBar({ tabs, activeTabId, onSwitchTab, onCloseTab, onAddTab, o
               }
             }}
             className={cn(
-              "flex items-center gap-2 pl-3 pr-1.5 h-8 rounded-md text-sm transition-colors min-w-[120px] max-w-[220px] group relative cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "flex items-center gap-2 pl-3 pr-1.5 h-8 w-full rounded-md text-sm transition-colors group relative cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring",
               tab.id === activeTabId
                 ? "bg-background text-foreground shadow-[0_0_0_1px_hsl(var(--border))]"
                 : "text-muted-foreground hover:text-foreground hover:bg-[hsl(var(--notion-hover))]"

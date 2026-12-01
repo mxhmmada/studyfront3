@@ -1,289 +1,166 @@
-import { useState, useRef, useEffect, KeyboardEvent } from 'react';
-import { Image, MoreHorizontal, Smile } from 'lucide-react';
-import { Page } from '@/types/models';
-import { FullEmojiPicker } from './FullEmojiPicker';
-import { BlockEditor, BlockEditorRef } from './BlockEditor';
-import { PageStylePanel, PageStyle } from './PageStylePanel';
-import { CoverControls } from './CoverControls';
-import { cn } from '@/lib/utils';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { uploadPageImage, useImageSrc } from '@/utils/imageStorage';
+import { Page, Block } from '@/types/models';
+import { blocksToPlainText, countWords } from '@/lib/blocks';
+import { cn } from '@/lib/utils';
+import { NotionEditor, type NotionEditorHandle } from './editor/NotionEditor';
+import { PageHeader } from './editor/PageHeader';
+import { PageTopBar, type PageAppearance } from './editor/PageTopBar';
 
 interface PageEditorProps {
   page: Page;
   pages: Page[];
+  isDarkMode: boolean;
+  editorName: string | null;
   onUpdatePage: (page: Page) => void;
+  /** Creates a sub-page under `parentId` and returns it (without opening it). */
   onAddPage: (parentId?: string) => Page;
   onNavigateToPage: (pageId: string) => void;
+  onDuplicatePage: (pageId: string) => void;
+  onMovePage: (pageId: string, parentId: string | null) => void;
+  onDeletePage: (pageId: string) => void;
 }
 
-const DEFAULT_PAGE_ICON = '';
-const DEFAULT_PAGE_STYLE: PageStyle = { typography: 'default', width: 'medium' };
-const pageStyleKey = (pageId: string) => `sf-page-style-${pageId}`;
+const DEFAULT_APPEARANCE: PageAppearance = { font: 'default', smallText: false, fullWidth: false };
+const appearanceKey = (pageId: string) => `sf-page-style-${pageId}`;
 
-// Page style (font and width) is a per-page display preference, remembered in
-// this browser. Storage can be unavailable (private mode), so never let it break the page.
-function loadPageStyle(pageId: string): PageStyle {
+// Font, text size and width are display preferences, remembered per page in
+// this browser. Older saved styles used typography/width names; map them over.
+function loadAppearance(pageId: string): PageAppearance {
   try {
-    const raw = localStorage.getItem(pageStyleKey(pageId));
-    if (raw) return { ...DEFAULT_PAGE_STYLE, ...JSON.parse(raw) };
+    const raw = localStorage.getItem(appearanceKey(pageId));
+    if (!raw) return DEFAULT_APPEARANCE;
+    const saved = JSON.parse(raw);
+    return {
+      font: saved.font ?? (saved.typography === 'serif' || saved.typography === 'mono' ? saved.typography : 'default'),
+      smallText: !!saved.smallText,
+      fullWidth: saved.fullWidth ?? saved.width === 'full',
+    };
   } catch {
-    // ignore
+    return DEFAULT_APPEARANCE;
   }
-  return DEFAULT_PAGE_STYLE;
 }
 
-function savePageStyle(pageId: string, style: PageStyle) {
+function saveAppearance(pageId: string, appearance: PageAppearance) {
   try {
-    localStorage.setItem(pageStyleKey(pageId), JSON.stringify(style));
+    localStorage.setItem(appearanceKey(pageId), JSON.stringify(appearance));
   } catch {
-    // ignore
+    // storage unavailable
   }
 }
 
-export function PageEditor({ page, pages, onUpdatePage, onAddPage, onNavigateToPage }: PageEditorProps) {
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
-  const [showStylePanel, setShowStylePanel] = useState(false);
-  const [pageStyle, setPageStyle] = useState<PageStyle>(() => loadPageStyle(page.id));
-  const [coverOffsetY, setCoverOffsetY] = useState(page.bannerOffsetY || 0);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const titleInputRef = useRef<HTMLInputElement>(null);
-  const blockEditorRef = useRef<BlockEditorRef>(null);
+function pageLink(pageId: string) {
+  return `${window.location.origin}${window.location.pathname}?page=${pageId}`;
+}
+
+export function PageEditor({
+  page,
+  pages,
+  isDarkMode,
+  editorName,
+  onUpdatePage,
+  onAddPage,
+  onNavigateToPage,
+  onDuplicatePage,
+  onMovePage,
+  onDeletePage,
+}: PageEditorProps) {
+  const [appearance, setAppearance] = useState(() => loadAppearance(page.id));
+  const editorRef = useRef<NotionEditorHandle>(null);
 
   useEffect(() => {
-    setCoverOffsetY(page.bannerOffsetY || 0);
-  }, [page.id, page.bannerOffsetY]);
-
-  // Switching to another page: show that page's own style.
-  useEffect(() => {
-    setPageStyle(loadPageStyle(page.id));
+    setAppearance(loadAppearance(page.id));
   }, [page.id]);
 
-  const hasIcon = page.icon && page.icon !== DEFAULT_PAGE_ICON;
-  const hasCover = !!page.banner;
-  const bannerSrc = useImageSrc(page.banner);
+  // Always the latest page, for callbacks the editor holds on to.
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  const pagesRef = useRef(pages);
+  pagesRef.current = pages;
 
-  const handleTitleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    onUpdatePage({ ...page, title: e.target.value });
+  const changeAppearance = (next: Partial<PageAppearance>) => {
+    const merged = { ...appearance, ...next };
+    setAppearance(merged);
+    saveAppearance(page.id, merged);
   };
 
-  const handleTitleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      blockEditorRef.current?.focusFirstBlock();
-    }
-  };
-
-  const handleEmojiSelect = (emoji: string) => {
-    onUpdatePage({ ...page, icon: emoji });
-  };
-
-  const handleBannerUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    // Allow picking the same file again later.
-    e.target.value = '';
-    if (!file) return;
-
-    const pageAtUpload = page;
-    const toastId = toast.loading('Uploading cover...');
+  const copyLink = useCallback(async () => {
     try {
-      const ref = await uploadPageImage(file);
-      onUpdatePage({ ...pageAtUpload, banner: ref, bannerOffsetY: 0 });
-      setCoverOffsetY(0);
-      toast.success('Cover updated', { id: toastId });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to upload cover. Please try again.', { id: toastId });
+      await navigator.clipboard.writeText(pageLink(pageRef.current.id));
+      toast.success('Copied link to clipboard');
+    } catch {
+      toast.error('Unable to copy the link.');
     }
-  };
+  }, []);
 
-  const removeBanner = () => {
-    onUpdatePage({ ...page, banner: null, bannerOffsetY: 0 });
-    setCoverOffsetY(0);
-  };
+  // cmd/ctrl + L copies the page link, as in Notion.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        copyLink();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [copyLink]);
 
-  const handleCoverReposition = (offsetY: number) => {
-    setCoverOffsetY(offsetY);
-    onUpdatePage({ ...page, bannerOffsetY: offsetY });
-  };
+  const wordCount = useMemo(() => countWords(blocksToPlainText(page.blocks)), [page.blocks]);
 
-  const handleStyleUpdate = (style: Partial<PageStyle>) => {
-    const next = { ...pageStyle, ...style };
-    setPageStyle(next);
-    savePageStyle(page.id, next);
-  };
-
-  const handleMovePage = (targetPageId: string | null) => {
-    onUpdatePage({ ...page, parentId: targetPageId });
-  };
-
-  const handleAddIcon = () => {
-    setShowEmojiPicker(true);
-  };
-
-  const handleRemoveIcon = () => {
-    onUpdatePage({ ...page, icon: DEFAULT_PAGE_ICON });
-  };
-
-  const getTypographyClass = () => {
-    switch (pageStyle.typography) {
-      case 'serif': return 'font-serif';
-      case 'mono': return 'font-mono';
-      default: return '';
-    }
-  };
-
-  const getWidthClass = () => {
-    switch (pageStyle.width) {
-      case 'small': return 'max-w-xl';
-      case 'full': return 'max-w-5xl';
-      default: return 'max-w-3xl';
-    }
-  };
+  const column = appearance.fullWidth
+    ? 'w-full px-6 md:px-24'
+    : 'w-full max-w-[900px] mx-auto px-6 md:px-24';
 
   return (
-    <div className="flex-1 h-full overflow-y-auto custom-scrollbar bg-background">
-      {/* Cover Image */}
-      {hasCover && (
-        <div className="relative group">
-          <img
-            src={bannerSrc ?? undefined}
-            alt="Page cover"
-            className="w-full h-48 object-cover"
-            style={{ objectPosition: `center ${50 + coverOffsetY}%` }}
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-background/20 to-transparent pointer-events-none" />
-
-          <CoverControls
-            hasCover={true}
-            onReplace={() => fileInputRef.current?.click()}
-            onDelete={removeBanner}
-            onReposition={handleCoverReposition}
-            currentOffsetY={coverOffsetY}
-          />
-        </div>
-      )}
-
-      {/* Hidden file input */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/jpeg,image/png,image/gif,image/webp"
-        onChange={handleBannerUpload}
-        className="hidden"
-      />
-
-      {/* Content column */}
-      <div className={cn("page-content-container mx-auto px-12", getWidthClass(), getTypographyClass())}>
-        {/* Page style button - top right */}
-        <div className="flex justify-end pt-4 mb-2">
-          <button
-            onClick={() => setShowStylePanel(true)}
-            className="flex items-center gap-1.5 px-2 py-1 text-sm text-muted-foreground hover:bg-[hsl(var(--notion-hover))] rounded-md transition-colors"
-          >
-            <MoreHorizontal className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Add icon / Add cover — ALWAYS visible when missing */}
-        <div className="flex items-center gap-2 mb-3">
-          {!hasIcon && (
-            <div className="relative">
-              <button
-                onClick={handleAddIcon}
-                className="flex items-center gap-1.5 px-2 py-1 text-sm text-muted-foreground hover:bg-[hsl(var(--notion-hover))] rounded-md transition-colors"
-              >
-                <Smile className="w-4 h-4" />
-                <span>Add icon</span>
-              </button>
-
-              {showEmojiPicker && !hasIcon && (
-                <>
-                  <div
-                    className="fixed inset-0 z-40"
-                    onClick={() => setShowEmojiPicker(false)}
-                  />
-                  <div className="absolute left-0 top-full z-50">
-                    <FullEmojiPicker
-                      currentEmoji={page.icon}
-                      onSelect={handleEmojiSelect}
-                      onClose={() => setShowEmojiPicker(false)}
-                    />
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-          {!hasCover && (
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              className="flex items-center gap-1.5 px-2 py-1 text-sm text-muted-foreground hover:bg-[hsl(var(--notion-hover))] rounded-md transition-colors"
-            >
-              <Image className="w-4 h-4" />
-              <span>Add cover</span>
-            </button>
-          )}
-        </div>
-
-        {/* Icon — overlaps cover when cover exists */}
-        {hasIcon && (
-          <div className={cn("relative mb-2", hasCover && "-mt-10")}>
-            <button
-              onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-              className="emoji-button relative"
-            >
-              {page.icon}
-            </button>
-
-            {showEmojiPicker && (
-              <>
-                <div
-                  className="fixed inset-0 z-40"
-                  onClick={() => setShowEmojiPicker(false)}
-                />
-                <div className="absolute left-0 top-full z-50">
-                  <FullEmojiPicker
-                    currentEmoji={page.icon}
-                    onSelect={handleEmojiSelect}
-                    onClose={() => setShowEmojiPicker(false)}
-                  />
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* Title */}
-        <input
-          ref={titleInputRef}
-          type="text"
-          value={page.title}
-          onChange={handleTitleChange}
-          onKeyDown={handleTitleKeyDown}
-          placeholder="Untitled"
-          className="page-title mb-4 overflow-hidden text-ellipsis whitespace-nowrap"
-        />
-
-        {/* Block Editor */}
-        <BlockEditor
-          ref={blockEditorRef}
-          page={page}
-          pages={pages}
-          onUpdatePage={onUpdatePage}
-          onAddPage={onAddPage}
-          onNavigateToPage={onNavigateToPage}
-        />
-      </div>
-
-      {/* Page Style Panel */}
-      <PageStylePanel
-        isOpen={showStylePanel}
-        onClose={() => setShowStylePanel(false)}
+    <div
+      className="notion-page flex flex-col h-full bg-background"
+      data-font={appearance.font}
+      data-small-text={appearance.smallText}
+    >
+      <PageTopBar
         page={page}
-        pageStyle={pageStyle}
-        onUpdateStyle={handleStyleUpdate}
         pages={pages}
-        onMovePage={handleMovePage}
+        appearance={appearance}
+        wordCount={wordCount}
+        editorName={editorName}
+        onChangeAppearance={changeAppearance}
+        onNavigate={onNavigateToPage}
+        onCopyLink={copyLink}
+        onDuplicate={() => onDuplicatePage(page.id)}
+        onMove={parentId => onMovePage(page.id, parentId)}
+        onDelete={() => onDeletePage(page.id)}
       />
+
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+        <PageHeader
+          page={page}
+          onUpdatePage={onUpdatePage}
+          onLeaveTitle={() => editorRef.current?.focusStart()}
+          columnClassName={column}
+        />
+        <div className={cn(column)}>
+          <NotionEditor
+            key={page.id}
+            ref={editorRef}
+            page={page}
+            pages={pages}
+            dark={isDarkMode}
+            onChange={(blocks: Block[]) => onUpdatePage({ ...pageRef.current, blocks })}
+            onOpenPage={onNavigateToPage}
+            onCreateSubpage={title => {
+              const child = onAddPage(pageRef.current.id);
+              if (title) onUpdatePage({ ...child, title });
+              return child;
+            }}
+            onMoveBlockToPage={(targetId, block) => {
+              const target = pagesRef.current.find(p => p.id === targetId);
+              if (!target) return;
+              onUpdatePage({ ...target, blocks: [...target.blocks, block] });
+              toast.success(`Moved to ${target.title || 'Untitled'}`);
+            }}
+          />
+        </div>
+      </div>
     </div>
   );
 }
